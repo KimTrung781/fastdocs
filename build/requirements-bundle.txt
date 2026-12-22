@@ -1,0 +1,26 @@
+# Everything the installed app's own Python needs: the backend and the OCR engines.
+# build-windows.ps1 installs this into the bundled Python and saves the exact versions it got
+# to requirements-bundle.lock.txt, so a later build can be repeated identically.
+
+# backend
+fastapi>=0.115
+uvicorn>=0.30
+sqlalchemy>=2.0
+pydantic>=2.7
+python-multipart>=0.0.9
+python-docx>=1.1
+pypdfium2>=4.30
+Pillow>=10
+
+# OCR: PaddleOCR finds the text lines
+paddlepaddle==3.2.0
+paddleocr>=3.7,<3.8
+
+# OCR: VietOCR reads them (vietocr itself is installed with --no-deps, see build-windows.ps1)
+torch>=2.2
+torchvision>=0.17
+einops
+pyyaml
+requests
+tqdm
+gdown

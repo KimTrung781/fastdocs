@@ -1,0 +1,28 @@
+{
+ "tag": "20261215",
+ "links": [
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-apple-darwin-debug-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-apple-darwin-install_only.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-apple-darwin-pgo+lto-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-pc-windows-msvc-debug-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-pc-windows-msvc-install_only.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-aarch64-pc-windows-msvc-pgo-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-i686-pc-windows-msvc-debug-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-i686-pc-windows-msvc-install_only.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-i686-pc-windows-msvc-install_only_stripped.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-i686-pc-windows-msvc-pgo-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-apple-darwin-debug-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-apple-darwin-install_only.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-apple-darwin-pgo+lto-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-pc-windows-msvc-debug-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18+20261215-x86_64-pc-windows-msvc-pgo-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16+20261215-aarch64-apple-darwin-debug-full.tar.zst",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16+20261215-aarch64-apple-darwin-install_only.tar.gz",
+  "/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz"
+ ]
+}

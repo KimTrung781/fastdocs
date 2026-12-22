@@ -1,0 +1,12 @@
+# Heavy OCR dependencies, kept separate so the app skeleton runs without them.
+# Install the CPU build of PaddlePaddle first, from inside your venv:
+#   python -m pip install paddlepaddle==3.2.0 --extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
+# then this file:
+#   python -m pip install -r requirements-ocr.txt
+# then VietOCR (needs --no-deps: it pins old Pillow and friends that clash with PaddleOCR):
+#   python -m pip install torch torchvision --extra-index-url https://download.pytorch.org/whl/cpu
+#   python -m pip install einops pyyaml requests tqdm gdown
+#   python -m pip install vietocr --no-deps
+paddleocr>=3.7,<3.8
+pypdfium2>=4.30
+Pillow>=10

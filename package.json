@@ -1,0 +1,125 @@
+{
+  "name": "fastdocs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Document projects with OCR-assisted data entry and DOCX templates",
+  "main": "electron/main.js",
+  "scripts": {
+    "setup": "npm install && npm --prefix frontend install",
+    "dev:api": "cd backend && python -m uvicorn app.main:app --reload --port 8765",
+    "dev:web": "npm --prefix frontend run dev",
+    "dev:app": "wait-on tcp:127.0.0.1:8765 tcp:127.0.0.1:5173 && cross-env FASTDOCS_DEV=1 electron .",
+    "dev": "concurrently -k -n api,web,app \"npm:dev:api\" \"npm:dev:web\" \"npm:dev:app\"",
+    "build:web": "npm --prefix frontend run build",
+    "start": "npm run build:web && electron .",
+    "icon": "python build/make_icon.py",
+    "build:installer": "python build/build_windows.py"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "wait-on": "^8.0.1"
+  },
+  "productName": "FastDocs",
+  "build": {
+    "appId": "com.fastdocs.app",
+    "productName": "FastDocs",
+    "directories": {
+      "output": "dist-installer"
+    },
+    "files": [
+      "electron/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!tests/**",
+          "!tools/**",
+          "!data/**",
+          "!**/__pycache__/**",
+          "!**/.pytest_cache/**"
+        ]
+      },
+      {
+        "from": "frontend/dist",
+        "to": "frontend/dist"
+      },
+      {
+        "from": "python",
+        "to": "python"
+      },
+      {
+        "from": "models",
+        "to": "models"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FastDocs",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "FastDocs-Setup-${version}.exe"
+    },
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "minimumSystemVersion": "14.0",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "FastDocs-${version}-${arch}.dmg"
+    },
+    "dmg": {
+      "title": "FastDocs ${version}",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 150,
+          "y": 190
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  },
+  "author": "FastDocs"
+}

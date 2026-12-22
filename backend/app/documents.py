@@ -1,0 +1,210 @@
+import mimetypes
+import os
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from . import jobs, models, schemas
+from .db import FILES_DIR, get_db
+from .extract import ALLOWED_EXT
+
+router = APIRouter(prefix="/api")
+
+DOC_SLOTS = 4
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def _project(db: Session, project_id: int) -> models.Project:
+    p = db.get(models.Project, project_id)
+    if p is None:
+        raise HTTPException(404, "Project not found")
+    return p
+
+
+def _document(db: Session, doc_id: int) -> models.Document:
+    d = db.get(models.Document, doc_id)
+    if d is None:
+        raise HTTPException(404, "Document not found")
+    return d
+
+
+def remove_document(db: Session, doc: models.Document) -> None:
+    db.execute(delete(models.Param).where(models.Param.document_id == doc.id))
+    if doc.file_path:
+        (FILES_DIR / doc.file_path).unlink(missing_ok=True)
+    db.delete(doc)
+
+
+def _touch(db: Session, project_id: int) -> None:
+    """Bump the project's 'last changed' time."""
+    p = db.get(models.Project, project_id)
+    if p:
+        p.updated_at = models.utcnow()
+
+
+# ---------- documents ----------
+
+@router.post("/projects/{project_id}/documents", response_model=schemas.DocumentOut, status_code=201)
+def upload_document(
+    project_id: int,
+    slot: int = Form(...),
+    doc_type: str = Form(""),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    _project(db, project_id)
+    if not 1 <= slot <= DOC_SLOTS:
+        raise HTTPException(400, f"Slot must be between 1 and {DOC_SLOTS}")
+    original = os.path.basename((file.filename or "").replace("\\", "/")) or "document"
+    ext = Path(original).suffix.lower()
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(400, f"Unsupported file type {ext or '(none)'}. Use: {', '.join(sorted(ALLOWED_EXT))}")
+
+    folder = FILES_DIR / str(project_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    stored = f"slot{slot}-{uuid4().hex[:8]}{ext}"
+    size = 0
+    try:
+        with open(folder / stored, "wb") as out:
+            while chunk := file.file.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+                out.write(chunk)
+    except HTTPException:
+        (folder / stored).unlink(missing_ok=True)
+        raise
+
+    existing = db.scalar(
+        select(models.Document).where(models.Document.project_id == project_id, models.Document.slot == slot)
+    )
+    if existing:  # replacing: the old file and its parameters go
+        remove_document(db, existing)
+    doc = models.Document(
+        project_id=project_id,
+        slot=slot,
+        title=original,
+        doc_type=doc_type.strip()[:80],
+        file_name=original[:300],
+        file_path=f"{project_id}/{stored}",
+        status="queued",
+    )
+    db.add(doc)
+    _touch(db, project_id)
+    db.commit()
+    jobs.enqueue(doc.id)
+    return schemas.DocumentOut.model_validate(doc)
+
+
+@router.patch("/documents/{doc_id}", response_model=schemas.DocumentOut)
+def update_document(doc_id: int, body: schemas.DocumentPatch, db: Session = Depends(get_db)):
+    doc = _document(db, doc_id)
+    for key, value in body.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(doc, key, value.strip())
+    _touch(db, doc.project_id)
+    db.commit()
+    return schemas.DocumentOut.model_validate(doc)
+
+
+@router.delete("/documents/{doc_id}", status_code=204)
+def delete_document(doc_id: int, db: Session = Depends(get_db)):
+    doc = _document(db, doc_id)
+    project_id = doc.project_id
+    remove_document(db, doc)
+    _touch(db, project_id)
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/documents/{doc_id}/rescan", response_model=schemas.DocumentOut)
+def rescan_document(doc_id: int, db: Session = Depends(get_db)):
+    doc = _document(db, doc_id)
+    if doc.status in ("queued", "processing"):
+        return schemas.DocumentOut.model_validate(doc)
+    doc.status, doc.error = "queued", ""
+    db.commit()
+    jobs.enqueue(doc.id)
+    return schemas.DocumentOut.model_validate(doc)
+
+
+@router.get("/documents/{doc_id}/file")
+def document_file(doc_id: int, db: Session = Depends(get_db)):
+    doc = _document(db, doc_id)
+    path = FILES_DIR / doc.file_path
+    if not doc.file_path or not path.exists():
+        raise HTTPException(404, "The stored file is missing")
+    return FileResponse(
+        path,
+        media_type=mimetypes.guess_type(doc.file_name)[0] or "application/octet-stream",
+        filename=doc.file_name,
+        content_disposition_type="inline",
+    )
+
+
+@router.get("/documents/{doc_id}/text")
+def document_text(doc_id: int, db: Session = Depends(get_db)):
+    return {"text": _document(db, doc_id).ocr_text}
+
+
+# ---------- parameters ----------
+
+@router.get("/projects/{project_id}/params", response_model=list[schemas.ParamOut])
+def list_params(project_id: int, db: Session = Depends(get_db)):
+    _project(db, project_id)
+    return db.scalars(
+        select(models.Param).where(models.Param.project_id == project_id).order_by(models.Param.id)
+    ).all()
+
+
+@router.post("/projects/{project_id}/params", response_model=schemas.ParamOut, status_code=201)
+def create_param(project_id: int, body: schemas.ParamIn, db: Session = Depends(get_db)):
+    _project(db, project_id)
+    if body.document_id is not None:
+        doc = _document(db, body.document_id)
+        if doc.project_id != project_id:
+            raise HTTPException(400, "That document belongs to another project")
+    p = models.Param(
+        project_id=project_id,
+        document_id=body.document_id,
+        key=body.key.strip(),
+        value=body.value,
+        origin="manual",
+        edited=True,
+    )
+    db.add(p)
+    _touch(db, project_id)
+    db.commit()
+    return p
+
+
+@router.patch("/params/{param_id}", response_model=schemas.ParamOut)
+def update_param(param_id: int, body: schemas.ParamPatch, db: Session = Depends(get_db)):
+    p = db.get(models.Param, param_id)
+    if p is None:
+        raise HTTPException(404, "Parameter not found")
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if "key" in changes:
+        changes["key"] = changes["key"].strip()
+    for k, v in changes.items():
+        setattr(p, k, v)
+    if changes:
+        p.edited = True
+        _touch(db, p.project_id)
+    db.commit()
+    return p
+
+
+@router.delete("/params/{param_id}", status_code=204)
+def delete_param(param_id: int, db: Session = Depends(get_db)):
+    p = db.get(models.Param, param_id)
+    if p is None:
+        raise HTTPException(404, "Parameter not found")
+    _touch(db, p.project_id)
+    db.delete(p)
+    db.commit()
+    return Response(status_code=204)

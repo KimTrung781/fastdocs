@@ -1,0 +1,46 @@
+# Builds the macOS installer (.dmg, Apple Silicon) in the cloud, for when you do not have a Mac.
+# How: put this project on GitHub, open the Actions tab, choose "Build macOS installer" and press "Run workflow".
+# After about an hour, download FastDocs-Mac from the run's page (a zip containing the .dmg; kept for 7 days).
+# If the build fails, download the "build-log" artifact: it holds everything the build printed.
+# Cost: free on a public repository. On a private one, macOS minutes count 10 times, so a 60 minute build uses about
+# 600 of the 2,000 free minutes a month, and the roughly 1 GB installer is more than the 500 MB of free artifact storage.
+name: Build macOS installer
+
+on:
+  workflow_dispatch:
+
+jobs:
+  dmg:
+    runs-on: macos-15   # Apple Silicon (macos-14 was retired in November 2026; macos-15-intel would be an Intel Mac)
+    timeout-minutes: 150
+    env:
+      FASTDOCS_WORK: /Users/runner/fdbuild
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Show free disk space
+        run: df -h / /Users/runner
+      - name: Build the installer
+        run: python3 build/build_mac.py
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: FastDocs-Mac
+          path: /Users/runner/fdbuild/out/FastDocs-*-arm64.dmg
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Try the finished app on this Mac (a check only, it cannot fail the build)
+        continue-on-error: true
+        timeout-minutes: 20
+        run: bash build/smoke_test_mac.sh
+      - name: Keep the build log (also when the build failed)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /Users/runner/fdbuild/build.log
+          retention-days: 7
+          if-no-files-found: ignore
