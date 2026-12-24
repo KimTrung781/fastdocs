@@ -151,11 +151,25 @@ def stage_trim(py: Path) -> None:
     print(f"  freed {trim(site_packages(py)) / 1024 / 1024:.0f} MB")
 
 
+def compile_command(py: Path, folder: Path, exclude: str | None = None) -> list[str]:
+    """Pre-compile a folder so that Python never has to write into the signed app.
+
+    -f: also redo the .pyc files pip already made (those record each file's timestamp).
+    unchecked-hash: the .pyc is trusted whatever the source file's timestamp is. Packing the app can change timestamps,
+    and with the usual timestamp check Python would then see every cache as stale, recompile in memory on every start
+    and (where it may write) rewrite the file, which breaks the app's signature.
+    """
+    cmd = [str(py / "bin" / "python3"), "-m", "compileall", "-q", "-f", "--invalidation-mode", "unchecked-hash"]
+    if exclude:
+        cmd += ["-x", exclude]
+    return [*cmd, str(folder)]
+
+
 def stage_compile(py: Path) -> None:
     common.log("Pre-compiling Python files (a signed app must not be written into, so this cannot wait until first use)")
-    for folder in (site_packages(py), py / "lib" / f"python{PY_MINOR}"):
-        code = subprocess.run([str(py / "bin" / "python3"), "-m", "compileall", "-q", str(folder)]).returncode
-        if code:
+    # the standard library folder contains site-packages: leave that out the second time
+    for folder, exclude in ((site_packages(py), None), (py / "lib" / f"python{PY_MINOR}", "site-packages")):
+        if subprocess.run(compile_command(py, folder, exclude)).returncode:
             print("  (a few third-party files could not be compiled; that does not matter)")
 
 
@@ -185,7 +199,7 @@ def stage_stage(py: Path) -> None:
     APP.mkdir(parents=True, exist_ok=True)
     common.sync_app_files(ROOT, APP)
     shutil.copy2(HERE / "mac-adhoc-sign.js", APP / "build" / "mac-adhoc-sign.js")
-    subprocess.run([str(py / "bin" / "python3"), "-m", "compileall", "-q", str(APP / "backend")])  # see stage_compile
+    subprocess.run(compile_command(py, APP / "backend"))  # see compile_command
 
 
 def tidy_output(out: Path) -> int:

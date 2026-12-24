@@ -21,6 +21,20 @@ cp -R "$MNT/FastDocs.app" "$WORKDIR/"
 hdiutil detach "$MNT" -quiet
 APP="$WORKDIR/FastDocs.app"
 RES="$APP/Contents/Resources"
+STAMP="$WORKDIR/.stamp"; touch "$STAMP"   # anything inside the app modified after this moment was changed by us or by the app
+
+# A signed app must stay exactly as it was built. If the signature breaks, say which files changed.
+signature_still_valid() {
+  if codesign --verify --deep --strict "$APP" 2> "$WORKDIR/verify.err"; then
+    check 0 "$1"
+  else
+    check 1 "$1"
+    echo "    codesign says: $(head -2 "$WORKDIR/verify.err" | tr '\n' ' ')"
+    echo "    files inside the app changed since it was copied:"
+    find "$APP" -newer "$STAMP" -type f 2>/dev/null | head -15 | sed 's/^/      /'
+    codesign --verify --deep --strict --verbose=4 "$APP" 2>&1 | grep -iE "added|modified|missing|invalid|changed" | head -8 | sed 's/^/      /'
+  fi
+}
 
 codesign --verify --deep --strict "$APP"; check $? "the signature is valid"
 /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist" | grep -qx "14.0"; check $? "the app asks for macOS 14 or newer"
@@ -28,8 +42,10 @@ file "$RES/python/bin/python3.11" | grep -q arm64; check $? "the bundled Python 
 
 # Work on a copy of the models: the app itself must stay exactly as it was built.
 cp -R "$RES/models" "$WORKDIR/models"
-"$RES/python/bin/python3" -X utf8 build/prefetch_models.py "$WORKDIR/models" --offline
+# PYTHONDONTWRITEBYTECODE=1 is what the real app sets: Python must not write cache files into the signed app
+PYTHONDONTWRITEBYTECODE=1 "$RES/python/bin/python3" -X utf8 build/prefetch_models.py "$WORKDIR/models" --offline
 check $? "OCR reads a Vietnamese test image from the bundled Python and models, with the network blocked"
+signature_still_valid "the signature is still valid after the bundled Python ran"
 
 DATA="$WORKDIR/userdata"
 "$APP/Contents/MacOS/FastDocs" --remote-debugging-port=9333 --user-data-dir="$DATA" > "$WORKDIR/app.out" 2>&1 &
@@ -46,7 +62,7 @@ if [ -n "$url" ]; then
   curl -s -m 10 "${url}api/dashboard" | grep -q '"counts"'; check $? "the database works"
   [ -f "$DATA/paddlex/.copied-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" ]
   check $? "the OCR models were copied to the person's own folder on first start"
-  codesign --verify --deep --strict "$APP"; check $? "running the app did not break its signature"
+  signature_still_valid "running the app did not break its signature"
 else
   echo "---- what the app printed:"; tail -20 "$WORKDIR/app.out"
 fi
