@@ -15,8 +15,8 @@ Click **+** (top right) > **New repository**. Name it `fastdocs`. Choose **Publi
 Leave "Add a README", ".gitignore" and "license" **unticked**. Click **Create repository**.
 
 **Public or private?**
-- *Public*: building is free, with no limits that matter here. Anyone can read the source code (75 small files,
-  no passwords or personal data; I checked).
+- *Public*: building is free, with no limits that matter here. Anyone can read the source code. It holds no passwords and no
+  customer data, but it does include the logo, phone number and email printed on quotations.
 - *Private*: nobody else sees the code, but the Mac build counts ten times against your free minutes (about 600 of 2,000
   per month, so roughly three builds), and the ~1 GB installer is more than the 500 MB of free storage (a few cents).
   The Windows build counts double (about 90 of 2,000 minutes).
@@ -29,7 +29,7 @@ Install Git from https://git-scm.com if `git --version` does not work in a Comma
 cd /d E:\fastdocs-cloud
 git init -b main
 git add .
-git commit -m "FastDocs"
+git commit -m "WiWiPhotography"
 git remote add origin https://github.com/YOURNAME/fastdocs.git
 git push -u origin main
 ```
@@ -40,25 +40,51 @@ says it does not know who you are, run `git config --global user.name "Your Name
 Prefer a window with buttons? **GitHub Desktop** (https://desktop.github.com): File > Add local repository > choose the
 folder > create it > **Publish repository**.
 
+**Check:** on the repository's front page you must see the folders `.github`, `backend`, `build` and `electron` straight
+away. If you see a single `fastdocs` folder instead, the project is one level too deep and the build buttons never appear:
+upload the *contents* of that folder.
+
+### Updating later
+Copy the new files over the ones in the same folder (keep its hidden `.git` folder), then:
+
+```
+git add -A
+git commit -m "Update"
+git push
+```
+
+GitHub builds whatever is in the repository, not what is on your PC: **push before you press the button.** Afterwards,
+check on github.com that `build/constraints.txt` is there and that the latest commit shows today's date.
+
 ## 5. Press the button
 On the repository page open the **Actions** tab. If GitHub asks, click "I understand my workflows, go ahead and enable
 them". On the left choose **Build macOS installer** (or **Build Windows installer**), then **Run workflow** (on the right)
-> **Run workflow**. A new line appears with a spinning yellow dot.
+> **Run workflow**. For the Mac build you can also choose which Mac to use; keep `macos-15`. A new line appears with a spinning yellow dot.
 
 ## 6. Wait
 Roughly 45 to 90 minutes. You can close the page. A red cross means it failed (GitHub also emails you).
 
 ## 7. Get the result
 Click the finished run. A green tick means success:
-- At the bottom, under **Artifacts**, download **FastDocs-Mac** (or **FastDocs-Setup**). It is a zip with the installer
+- At the bottom, under **Artifacts**, download **WiWiPhotography-Mac** (or **WiWiPhotography-Setup**). It is a zip with the installer
   inside (about 1 GB). You must be signed in to download.
-- Mac build only: open the step **Try the finished app on this Mac**. It opens the `.dmg` on a real Mac and prints lines
-  starting with PASS or FAIL (signature, OCR offline, the app starting). `ALL CHECKS PASSED` is what you want.
-  It cannot test what a person sees when they download the app and open it (the "Open Anyway" prompt).
+- Then open the two check steps, **even if everything shows green**: they are not allowed to fail the build, so a
+  problem only shows inside them.
+  - **Test the code on Windows** (or **macOS**): the automatic tests. The last line should say `passed`, with no `failed`.
+  - **Try the installer on this Windows computer** / **Try the finished app on this Mac**: installs or opens the app
+    there and prints lines starting with PASS or FAIL (OCR offline, the app starting, exports, backup).
+    `ALL CHECKS PASSED` is what you want.
+- These checks cannot show what a person sees when they download the app and open it for the first time (Windows
+  "protected your PC", Mac "Open Anyway").
 
 ## If it fails
 Open the red step and copy the last 40 lines, or download the **build-log** artifact. Send it to me.
 
+**"The job was not acquired by Runner of type hosted"**: GitHub had no free Mac at that moment; nothing is wrong with the
+project. Run it again and choose `macos-26`, or try again an hour later.
+
 ## Notes
+- The library versions are fixed in `build/constraints.txt`, so a new release of one of them cannot break a build
+  that worked before.
 - Artifacts are deleted after 7 days; download the installer before then.
 - The build re-downloads about 2 GB each time, so every run takes about the same time.

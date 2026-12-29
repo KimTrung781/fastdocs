@@ -49,7 +49,7 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
 
   return (
     <li className="param-row">
-      <input aria-label="Parameter name" value={key} onChange={(e) => setKey(e.target.value)} onBlur={save} />
+      <input aria-label="Parameter name" maxLength={120} value={key} onChange={(e) => setKey(e.target.value)} onBlur={save} />
       <textarea
         aria-label={`Value of ${param.key}`}
         className="autosize"
@@ -139,7 +139,7 @@ export default function ParametersTab({ project, refreshKey }: Props) {
             </option>
           ))}
         </select>
-        <input aria-label="New parameter name" placeholder="Name" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
+        <input aria-label="New parameter name" maxLength={120} placeholder="Name" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
         <input aria-label="New parameter value" placeholder="Value" value={newValue} onChange={(e) => setNewValue(e.target.value)} />
         <button className="btn btn-quiet" type="submit">
           Add parameter

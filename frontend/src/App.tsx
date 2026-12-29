@@ -1,10 +1,14 @@
-import { FilePlus2, FileStack, FolderOpen, LayoutDashboard } from "lucide-react";
+import { DatabaseBackup, FileDown, FilePlus2, FileStack, FolderOpen, LayoutDashboard, Receipt } from "lucide-react";
 import { HashRouter, NavLink, Route, Routes } from "react-router-dom";
+import Backup from "./pages/Backup";
 import Dashboard from "./pages/Dashboard";
+import Export from "./pages/Export";
 import NewProject from "./pages/NewProject";
 import NewTemplate from "./pages/NewTemplate";
 import TemplateEditor from "./pages/TemplateEditor";
 import Projects from "./pages/Projects";
+import QuoteEditor from "./pages/QuoteEditor";
+import Quotes from "./pages/Quotes";
 import Templates from "./pages/Templates";
 
 const NAV = [
@@ -12,13 +16,16 @@ const NAV = [
   { to: "/projects", label: "Project overview", icon: FolderOpen, end: true },
   { to: "/projects/new", label: "New project", icon: FilePlus2, end: true },
   { to: "/templates", label: "Templates", icon: FileStack, end: false }, // also highlighted on its sub-pages
+  { to: "/quotes", label: "Quotations", icon: Receipt, end: false },
+  { to: "/export", label: "Export", icon: FileDown, end: true },
+  { to: "/backup", label: "Backup", icon: DatabaseBackup, end: true },
 ];
 
 export default function App() {
   return (
     <HashRouter>
       <div className="shell">
-        <header className="topbar">FastDocs</header>
+        <header className="topbar">WiWiPhotography</header>
         <div className="body">
           <nav className="sidebar" aria-label="Main">
             {NAV.map(({ to, label, icon: Icon, end }) => (
@@ -42,6 +49,10 @@ export default function App() {
               <Route path="/templates" element={<Templates />} />
               <Route path="/templates/new" element={<NewTemplate />} />
               <Route path="/templates/:id" element={<TemplateEditor />} />
+              <Route path="/quotes" element={<Quotes />} />
+              <Route path="/quotes/:id" element={<QuoteEditor />} />
+              <Route path="/export" element={<Export />} />
+              <Route path="/backup" element={<Backup />} />
             </Routes>
           </main>
         </div>

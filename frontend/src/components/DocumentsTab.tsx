@@ -3,6 +3,7 @@ import { api, documentFileUrl } from "../api";
 import { DOC_SLOTS, ACCEPT, hasAllowedExtension } from "../types";
 import type { Doc, Project } from "../types";
 import { DocStatusPill } from "./StatusPill";
+import { ask } from "../ask";
 
 interface RowProps {
   slot: number;
@@ -39,12 +40,12 @@ function SlotRow({ slot, doc, projectId, onChanged, onError }: RowProps) {
     }
   }
 
-  function pick(file: File) {
+  async function pick(file: File) {
     if (!hasAllowedExtension(file.name)) {
       onError(`"${file.name}" is not a supported file. Use PDF, Word (.docx) or an image.`);
       return;
     }
-    if (doc && !window.confirm(`Replace "${doc.file_name}"? Its scanned parameters will be removed.`)) return;
+    if (doc && !(await ask(`Replace "${doc.file_name}"? Its scanned parameters will be removed.`, "Replace"))) return;
     run(() => api.uploadDocument(projectId, slot, file, type));
   }
 
@@ -74,7 +75,7 @@ function SlotRow({ slot, doc, projectId, onChanged, onError }: RowProps) {
       accept={ACCEPT}
       onChange={(e) => {
         const file = e.target.files?.[0];
-        if (file) pick(file);
+        if (file) void pick(file);
         e.target.value = "";
       }}
     />
@@ -147,8 +148,8 @@ function SlotRow({ slot, doc, projectId, onChanged, onError }: RowProps) {
         <button
           className="btn btn-danger"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm(`Remove "${doc.file_name}" and its parameters?`)) run(() => api.deleteDocument(doc.id));
+          onClick={async () => {
+            if (await ask(`Remove "${doc.file_name}" and its parameters?`, "Remove")) run(() => api.deleteDocument(doc.id));
           }}
         >
           Remove
@@ -162,15 +163,21 @@ function SlotRow({ slot, doc, projectId, onChanged, onError }: RowProps) {
 
 export default function DocumentsTab({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const [error, setError] = useState("");
+  const used = new Set(project.documents.map((d) => d.slot));
+  const slots = Array.from({ length: DOC_SLOTS }, (_, i) => i + 1);
+  const nextFree = slots.find((s) => !used.has(s)); // only one empty place is offered at a time
   return (
     <div>
+      <p className="muted small">
+        {used.size} of {DOC_SLOTS} documents
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
       <ul className="doc-list">
-        {Array.from({ length: DOC_SLOTS }, (_, i) => i + 1).map((slot) => (
+        {slots.filter((s) => used.has(s) || s === nextFree).map((slot) => (
           <SlotRow
             key={slot}
             slot={slot}

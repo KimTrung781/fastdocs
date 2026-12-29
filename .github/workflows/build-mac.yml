@@ -1,34 +1,54 @@
 # Builds the macOS installer (.dmg, Apple Silicon) in the cloud, for when you do not have a Mac.
 # How: put this project on GitHub, open the Actions tab, choose "Build macOS installer" and press "Run workflow".
-# After about an hour, download FastDocs-Mac from the run's page (a zip containing the .dmg; kept for 7 days).
+# After about an hour, download WiWiPhotography-Mac from the run's page (a zip containing the .dmg; kept for 7 days).
 # If the build fails, download the "build-log" artifact: it holds everything the build printed.
+# Two steps only check things and cannot fail the build. Open them: a FAIL line there is worth looking into.
 # Cost: free on a public repository. On a private one, macOS minutes count 10 times, so a 60 minute build uses about
 # 600 of the 2,000 free minutes a month, and the roughly 1 GB installer is more than the 500 MB of free artifact storage.
 name: Build macOS installer
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Which Mac to build on. If one is never picked up, try the other."
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
+
+permissions:
+  contents: read
 
 jobs:
   dmg:
-    runs-on: macos-15   # Apple Silicon (macos-14 was retired in November 2026; macos-15-intel would be an Intel Mac)
+    runs-on: ${{ inputs.runner }}   # both choices are Apple Silicon (macos-14 was retired in November 2026; macos-15-intel would be an Intel Mac)
     timeout-minutes: 150
     env:
       FASTDOCS_WORK: /Users/runner/fdbuild
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
       - name: Show free disk space
         run: df -h / /Users/runner
+      - name: Test the code on macOS (a check only, it cannot fail the build)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tests"
+          "$RUNNER_TEMP/tests/bin/python" -m pip install -q -c build/constraints.txt -r backend/requirements.txt -r backend/requirements-dev.txt
+          "$RUNNER_TEMP/tests/bin/python" -m pytest backend/tests -q
       - name: Build the installer
         run: python3 build/build_mac.py
       - name: Keep the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: FastDocs-Mac
-          path: /Users/runner/fdbuild/out/FastDocs-*-arm64.dmg
+          name: WiWiPhotography-Mac
+          path: /Users/runner/fdbuild/out/WiWiPhotography-*-arm64.dmg
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
@@ -38,7 +58,7 @@ jobs:
         run: bash build/smoke_test_mac.sh
       - name: Keep the build log (also when the build failed)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-log
           path: /Users/runner/fdbuild/build.log

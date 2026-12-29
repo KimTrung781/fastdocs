@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 import os
 from pathlib import Path
@@ -11,11 +12,14 @@ from sqlalchemy.orm import Session
 from . import jobs, models, schemas
 from .db import FILES_DIR, get_db
 from .extract import ALLOWED_EXT
+from .textutil import nfc
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("fastdocs.documents")
 
-DOC_SLOTS = 4
+DOC_SLOTS = 10
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_NAME = 150  # characters of an uploaded file's name that are kept
 
 
 def _project(db: Session, project_id: int) -> models.Project:
@@ -35,8 +39,19 @@ def _document(db: Session, doc_id: int) -> models.Document:
 def remove_document(db: Session, doc: models.Document) -> None:
     db.execute(delete(models.Param).where(models.Param.document_id == doc.id))
     if doc.file_path:
-        (FILES_DIR / doc.file_path).unlink(missing_ok=True)
+        try:
+            (FILES_DIR / doc.file_path).unlink(missing_ok=True)
+        except OSError:  # held open by a virus scanner, say: a left-over file must not stop the deletion
+            log.warning("Could not delete %s", doc.file_path, exc_info=True)
     db.delete(doc)
+
+
+def short_name(name: str) -> str:
+    """Cut a very long file name but keep its ending: without ".pdf" no program knows how to open it."""
+    if len(name) <= MAX_NAME:
+        return name
+    suffix = Path(name).suffix[:12]
+    return name[: MAX_NAME - len(suffix)].rstrip() + suffix
 
 
 def _touch(db: Session, project_id: int) -> None:
@@ -59,7 +74,7 @@ def upload_document(
     _project(db, project_id)
     if not 1 <= slot <= DOC_SLOTS:
         raise HTTPException(400, f"Slot must be between 1 and {DOC_SLOTS}")
-    original = os.path.basename((file.filename or "").replace("\\", "/")) or "document"
+    original = short_name(nfc(os.path.basename((file.filename or "").replace("\\", "/")) or "document"))
     ext = Path(original).suffix.lower()
     if ext not in ALLOWED_EXT:
         raise HTTPException(400, f"Unsupported file type {ext or '(none)'}. Use: {', '.join(sorted(ALLOWED_EXT))}")
@@ -88,8 +103,8 @@ def upload_document(
         project_id=project_id,
         slot=slot,
         title=original,
-        doc_type=doc_type.strip()[:80],
-        file_name=original[:300],
+        doc_type=nfc(doc_type).strip()[:80],
+        file_name=original,
         file_path=f"{project_id}/{stored}",
         status="queued",
     )
@@ -105,7 +120,7 @@ def update_document(doc_id: int, body: schemas.DocumentPatch, db: Session = Depe
     doc = _document(db, doc_id)
     for key, value in body.model_dump(exclude_unset=True).items():
         if value is not None:
-            setattr(doc, key, value.strip())
+            setattr(doc, key, nfc(value).strip())
     _touch(db, doc.project_id)
     db.commit()
     return schemas.DocumentOut.model_validate(doc)
@@ -171,8 +186,8 @@ def create_param(project_id: int, body: schemas.ParamIn, db: Session = Depends(g
     p = models.Param(
         project_id=project_id,
         document_id=body.document_id,
-        key=body.key.strip(),
-        value=body.value,
+        key=nfc(body.key).strip(),
+        value=nfc(body.value),
         origin="manual",
         edited=True,
     )
@@ -187,7 +202,7 @@ def update_param(param_id: int, body: schemas.ParamPatch, db: Session = Depends(
     p = db.get(models.Param, param_id)
     if p is None:
         raise HTTPException(404, "Parameter not found")
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    changes = {k: nfc(v) for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     if "key" in changes:
         changes["key"] = changes["key"].strip()
     for k, v in changes.items():

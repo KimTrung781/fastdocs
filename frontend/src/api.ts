@@ -1,16 +1,51 @@
-import type { DashboardData, Doc, Param, PreviewParagraph, Project, Status, Template, TemplateDetail } from "./types";
+import type {
+  BackupInfo,
+  Counts,
+  DashboardData,
+  Doc,
+  Param,
+  PeriodKind,
+  PreviewParagraph,
+  Project,
+  Quote,
+  QuoteFields,
+  QuoteSummary,
+  SortBy,
+  Stats,
+  Status,
+  Template,
+  TemplateDetail,
+} from "./types";
+
+/** The server's words for what was wrong. A list comes from its checks on what was typed. */
+function problem(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail) || detail.length === 0) return "";
+  const { msg = "", loc = [] } = detail[0] as { msg?: string; loc?: (string | number)[] };
+  if (msg.startsWith("Value error, ")) return msg.slice("Value error, ".length);
+  return `Check the ${String(loc[loc.length - 1] ?? "form").replace(/_/g, " ")}: ${msg}`;
+}
 
 async function call(path: string, init?: RequestInit): Promise<Response> {
   const isForm = init?.body instanceof FormData; // the browser sets the multipart header itself
-  const res = await fetch(`/api${path}`, {
-    ...init,
-    headers: isForm ? undefined : { "Content-Type": "application/json" },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...init,
+      headers: isForm ? undefined : { "Content-Type": "application/json", ...init?.headers },
+    });
+  } catch {
+    // nothing came back at all; with a file to send, the usual reason is that it can no longer be read
+    throw new Error(
+      init?.body instanceof Blob || isForm
+        ? "The file could not be sent. Check that it is still there (for example, that the USB drive is plugged in) and choose it again."
+        : "WiWiPhotography did not answer. Close the app and open it again.",
+    );
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
-      const body = await res.json();
-      if (typeof body.detail === "string") detail = body.detail;
+      detail = problem((await res.json()).detail) || detail;
     } catch {
       /* keep statusText */
     }
@@ -24,6 +59,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
+/** Hand a file to the browser's normal download. */
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Download a file made by the server under the name the server gave it. Returns that name. */
+async function download(path: string): Promise<string> {
+  const res = await call(path);
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") ?? "");
+  const name = encoded ? decodeURIComponent(encoded[1]) : "download";
+  saveBlob(await res.blob(), name);
+  return name;
+}
+
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export interface ProjectFields {
@@ -32,6 +88,13 @@ export interface ProjectFields {
   status: Status;
   started_at: string;
   ended_at: string | null;
+  service_type: string;
+  invoice_number: string;
+  first_payment_at: string | null;
+  second_payment_at: string | null;
+  contract_value: number;
+  first_payment_amount: number;
+  second_payment_amount: number;
 }
 
 export const documentFileUrl = (id: number) => `/api/documents/${id}/file`;
@@ -39,12 +102,14 @@ export const documentFileUrl = (id: number) => `/api/documents/${id}/file`;
 export const api = {
   dashboard: () => request<DashboardData>("/dashboard"),
 
-  listProjects: (q = "", status?: Status) => {
+  listProjects: (q = "", status?: Status, sort?: SortBy) => {
     const qs = new URLSearchParams();
     if (q) qs.set("q", q);
     if (status) qs.set("status", status);
+    if (sort) qs.set("sort", sort);
     return request<Project[]>(`/projects?${qs}`);
   },
+  serviceTypes: () => request<string[]>("/service-types"),
   getProject: (id: number) => request<Project>(`/projects/${id}`),
   createProject: (body: Partial<ProjectFields> & { name: string }) => request<Project>("/projects", json("POST", body)),
   updateProject: (id: number, body: Partial<ProjectFields>) => request<Project>(`/projects/${id}`, json("PATCH", body)),
@@ -89,4 +154,38 @@ export const api = {
   deleteTemplateField: (fieldId: number) => request<TemplateDetail>(`/template-fields/${fieldId}`, { method: "DELETE" }),
   generate: async (id: number, values: Record<string, string>, filename: string): Promise<Blob> =>
     (await call(`/templates/${id}/generate`, json("POST", { values, filename }))).blob(),
+
+  stats: (kind: PeriodKind, year: number, index: number) =>
+    request<Stats>(`/stats?kind=${kind}&year=${year}&index=${index}`),
+  downloadStats: (kind: PeriodKind, year: number, index: number) =>
+    download(`/stats/export?kind=${kind}&year=${year}&index=${index}`),
+
+  listQuotes: () => request<QuoteSummary[]>("/quotes"),
+  quoteDefaults: () => request<{ quote_number: string; notes: string; prepared_by: string }>("/quotes/defaults"),
+  getQuote: (id: number) => request<Quote>(`/quotes/${id}`),
+  createQuote: (body: QuoteFields) => request<Quote>("/quotes", json("POST", body)),
+  updateQuote: (id: number, body: QuoteFields) => request<Quote>(`/quotes/${id}`, json("PUT", body)),
+  deleteQuote: (id: number) => request<void>(`/quotes/${id}`, { method: "DELETE" }),
+  downloadQuote: (id: number, format: "xlsx" | "pdf") => download(`/quotes/${id}/export?format=${format}`),
+  projectFromQuote: (id: number) => request<Project>(`/quotes/${id}/project`, { method: "POST" }),
+
+  backupInfo: () => request<BackupInfo>("/backup"),
+  createBackup: () => request<{ file: string; size: number }>("/backup", { method: "POST" }),
+  /** A plain link, not fetch: a large backup is written straight to disk instead of passing through memory. */
+  saveBackup: (file: string) => {
+    const a = document.createElement("a");
+    a.href = `/api/backup/download/${encodeURIComponent(file)}`;
+    a.download = file;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+  checkBackup: (file: File) =>
+    request<Counts & { token: string; created_at: string }>("/restore/check", {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/zip" },
+    }),
+  applyRestore: (token: string) => request<BackupInfo>("/restore/apply", json("POST", { token })),
+  undoRestore: () => request<BackupInfo>("/restore/undo", { method: "POST" }),
 };

@@ -14,6 +14,10 @@ interface Pending {
 const paraOf = (n: Node | null): HTMLElement | null =>
   (n instanceof Element ? n : (n?.parentElement ?? null))?.closest<HTMLElement>("[data-p]") ?? null;
 
+// The server counts an emoji (or another rare symbol) as one character, the browser as two. Positions
+// sent to it and received from it are in its count, so text is measured and cut letter by letter.
+const letterCount = (text: string) => Array.from(text).length;
+
 const countOccurrences = (haystack: string, needle: string) => (needle ? haystack.split(needle).length - 1 : 0);
 
 function FieldRow({
@@ -55,7 +59,7 @@ function FieldRow({
 
   return (
     <li className="field-row">
-      <input aria-label="Field name" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
+      <input aria-label="Field name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
       <span className="field-sample" title={field.sample_value}>
         {field.sample_value}
       </span>
@@ -108,13 +112,13 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
     const before = range.cloneRange();
     before.selectNodeContents(el);
     before.setEnd(range.startContainer, range.startOffset);
-    const start = before.toString().length;
+    const start = letterCount(before.toString());
     const raw = range.toString();
     const lead = raw.length - raw.trimStart().length;
     const text = raw.trim();
     if (!text) return;
     setError("");
-    setPending({ p: Number(el.dataset.p), start: start + lead, end: start + lead + text.length, text });
+    setPending({ p: Number(el.dataset.p), start: start + lead, end: start + lead + letterCount(text), text });
   }
 
   async function makeField(e: FormEvent) {
@@ -163,7 +167,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
       <div>
         {tpl.source_kind !== "docx" && (
           <p className="note">
-            This template was made from a {tpl.source_kind === "pdf" ? "PDF" : "photo or scan"}. FastDocs rebuilt it as a
+            This template was made from a {tpl.source_kind === "pdf" ? "PDF" : "photo or scan"}. WiWiPhotography rebuilt it as a
             plain Word document, so its fonts and layout differ from the original.
           </p>
         )}
@@ -175,24 +179,26 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
               spots.push({ s: pending.start, e: pending.end });
               spots.sort((a, b) => a.s - b.s);
             }
+            const letters = Array.from(par.text);
+            const cut = (from: number, to?: number) => letters.slice(from, to).join("");
             const parts: (string | JSX.Element)[] = [];
             let pos = 0;
             for (const sp of spots) {
-              if (sp.s > pos) parts.push(par.text.slice(pos, sp.s));
+              if (sp.s > pos) parts.push(cut(pos, sp.s));
               parts.push(
                 sp.field ? (
                   <mark key={`${sp.field.id}-${sp.s}`} data-field={sp.field.id} data-name={sp.field.name}>
-                    {par.text.slice(sp.s, sp.e)}
+                    {cut(sp.s, sp.e)}
                   </mark>
                 ) : (
                   <mark key="pending" className="pending">
-                    {par.text.slice(sp.s, sp.e)}
+                    {cut(sp.s, sp.e)}
                   </mark>
                 )
               );
               pos = sp.e;
             }
-            if (pos < par.text.length) parts.push(par.text.slice(pos));
+            if (pos < letters.length) parts.push(cut(pos));
             return (
               <p key={par.index} className={`pv-p${par.in_table ? " pv-cell" : ""}`} data-p={par.index}>
                 {parts}
@@ -209,6 +215,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
             <div className="selbar-row">
               <input
                 aria-label="Name for the new field"
+                maxLength={120}
                 placeholder="Field name, e.g. Customer name"
                 list="field-names"
                 autoFocus

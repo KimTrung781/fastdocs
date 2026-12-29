@@ -1,11 +1,16 @@
 # Builds the Windows installer in the cloud, so no space or setup is needed on your own PC.
 # How: put this project on GitHub (a private repository is fine), open the Actions tab, choose
-# "Build Windows installer" and press "Run workflow". After about an hour, download FastDocs-Setup
+# "Build Windows installer" and press "Run workflow". After about an hour, download WiWiPhotography-Setup
 # from the run's page (it is a zip containing the .exe; keep it within 7 days).
+# If the build fails, download the "build-log" artifact: it holds everything the build printed.
+# Two steps only check things and cannot fail the build. Open them: a FAIL line there is worth looking into.
 name: Build Windows installer
 
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   installer:
@@ -14,26 +19,37 @@ jobs:
     env:
       FASTDOCS_WORK: C:\fdbuild
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
-      - uses: actions/setup-python@v5
+          node-version: 22
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Test the code on Windows (a check only, it cannot fail the build)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          python -m venv "$env:RUNNER_TEMP\tests"
+          & "$env:RUNNER_TEMP\tests\Scripts\python.exe" -m pip install -q -c build/constraints.txt -r backend/requirements.txt -r backend/requirements-dev.txt
+          & "$env:RUNNER_TEMP\tests\Scripts\python.exe" -m pytest backend/tests -q
       - name: Build the installer
         run: python build/build_windows.py
       - name: Keep the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: FastDocs-Setup
-          path: C:/fdbuild/out/FastDocs-Setup-*.exe
+          name: WiWiPhotography-Setup
+          path: C:/fdbuild/out/WiWiPhotography-Setup-*.exe
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
+      - name: Try the installer on this Windows computer (a check only, it cannot fail the build)
+        continue-on-error: true
+        timeout-minutes: 25
+        run: python build/smoke_test_windows.py
       - name: Keep the build log (also when the build failed)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-log
           path: C:/fdbuild/build.log

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import ServiceTypeField from "../components/ServiceTypeField";
 import { ACCEPT, DOC_SLOTS, hasAllowedExtension, todayIso } from "../types";
 
 interface PickerProps {
@@ -52,6 +53,7 @@ export default function NewProject() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [startedAt, setStartedAt] = useState(todayIso());
+  const [serviceType, setServiceType] = useState("");
   const [files, setFiles] = useState<(File | null)[]>(Array(DOC_SLOTS).fill(null));
   const [createdId, setCreatedId] = useState<number | null>(null);
   const uploaded = useRef(new Set<number>()); // slots already sent, so a retry doesn't send them twice
@@ -70,7 +72,7 @@ export default function NewProject() {
     try {
       let id = createdId;
       if (id === null) {
-        id = (await api.createProject({ name: name.trim(), description, started_at: startedAt || undefined })).id;
+        id = (await api.createProject({ name: name.trim(), description, started_at: startedAt || undefined, service_type: serviceType })).id;
         setCreatedId(id);
       }
       const todo = files.flatMap((file, i) => (file && !uploaded.current.has(i) ? [{ file, i }] : []));
@@ -101,8 +103,9 @@ export default function NewProject() {
         <div className="fields">
           <label className="wide">
             Name
-            <input autoFocus disabled={createdId !== null} value={name} onChange={(e) => setName(e.target.value)} />
+            <input autoFocus maxLength={200} disabled={createdId !== null} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
+          <ServiceTypeField disabled={createdId !== null} value={serviceType} onChange={setServiceType} />
           <label>
             Day started
             <input
@@ -126,7 +129,7 @@ export default function NewProject() {
         <section>
           <h2>Documents</h2>
           <ul className="slots slots-pick">
-            {files.map((file, i) => (
+            {files.slice(0, files.findLastIndex(Boolean) + 2).map((file, i) => (
               <SlotPicker
                 key={i}
                 slot={i + 1}
@@ -138,7 +141,7 @@ export default function NewProject() {
             ))}
           </ul>
           <p className="muted small">
-            PDF, Word (.docx) or images. FastDocs reads each document and fills in the labelled details for you to
+            Up to {DOC_SLOTS} documents: PDF, Word (.docx) or images. WiWiPhotography reads each document and fills in the labelled details for you to
             review.
           </p>
         </section>

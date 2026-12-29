@@ -4,12 +4,33 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import ProjectModal from "../components/ProjectModal";
 import StatusPill from "../components/StatusPill";
-import { DOC_SLOTS, STATUSES, STATUS_LABEL, fmtDay } from "../types";
-import type { Project, Status, Tab } from "../types";
+import { DOC_SLOTS, STATUSES, STATUS_LABEL, fmtDay, fmtVnd } from "../types";
+import type { Project, SortBy, Status, Tab } from "../types";
+
+/** The day a payment was made, or a reminder when the status says it was made but no day is entered. */
+function PaymentDay({ day, due, amount }: { day: string | null; due: boolean; amount: number }) {
+  if (day)
+    return (
+      <span className="paid" title={amount ? fmtVnd(amount) : undefined}>
+        {fmtDay(day)}
+      </span>
+    );
+  if (due)
+    return (
+      <span className="no-date" title="Open the project and enter this payment date">
+        No date
+      </span>
+    );
+  return <span className="muted">—</span>;
+}
+
+/** True once the project's status has reached this payment (the statuses are listed in working order). */
+const reached = (status: Status, payment: Status) => STATUSES.indexOf(status) >= STATUSES.indexOf(payment);
 
 export default function Projects() {
   const [params, setParams] = useSearchParams();
   const status = (params.get("status") ?? "") as Status | "";
+  const sort: SortBy = params.get("sort") === "started" ? "started" : "service";
   const openId = params.get("open");
   const tab = (params.get("tab") ?? "details") as Tab;
 
@@ -19,10 +40,10 @@ export default function Projects() {
 
   const load = useCallback(() => {
     api
-      .listProjects(q, status || undefined)
+      .listProjects(q, status || undefined, sort)
       .then(setProjects)
       .catch((e: Error) => setError(e.message));
-  }, [q, status]);
+  }, [q, status, sort]);
 
   useEffect(() => {
     const t = setTimeout(load, 150); // debounce typing in the search box
@@ -44,7 +65,7 @@ export default function Projects() {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="page-head">
         <h1>Project overview</h1>
         <Link className="btn btn-primary" to="/projects/new">
@@ -74,6 +95,14 @@ export default function Projects() {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Sort by"
+          value={sort}
+          onChange={(e) => setParam("sort", e.target.value === "started" ? "started" : "")}
+        >
+          <option value="service">Sort by service type</option>
+          <option value="started">Sort by day started</option>
+        </select>
       </div>
 
       {error && (
@@ -95,10 +124,13 @@ export default function Projects() {
       )}
 
       {projects && projects.length > 0 && (
-        <ul className="list">
+        <ul className="list project-list">
           <li className="row row-head" aria-hidden>
             <span>Name</span>
+            <span>Service type</span>
             <span>Status</span>
+            <span>1st payment</span>
+            <span>2nd payment</span>
             <span>Documents</span>
             <span>Day started</span>
             <span>Day ended</span>
@@ -106,10 +138,13 @@ export default function Projects() {
           {projects.map((p) => (
             <li key={p.id}>
               <button className="row row-project" onClick={() => setParam("open", String(p.id))}>
-                <span className="row-name">{p.name}</span>
+                <span className="row-name" title={p.name}>{p.name}</span>
+                <span className="muted clip" title={p.service_type}>{p.service_type}</span>
                 <StatusPill status={p.status} />
+                <PaymentDay day={p.first_payment_at} amount={p.first_payment_amount} due={reached(p.status, "first_payment_done")} />
+                <PaymentDay day={p.second_payment_at} amount={p.second_payment_amount} due={reached(p.status, "second_payment_done")} />
                 <span className="muted">
-                  {p.documents.length} of {DOC_SLOTS}
+                  {p.documents.length}/{DOC_SLOTS}
                 </span>
                 <span className="muted">{fmtDay(p.started_at)}</span>
                 <span className="muted">{fmtDay(p.ended_at)}</span>

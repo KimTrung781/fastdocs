@@ -53,6 +53,19 @@ def test_a_pinned_python_url_skips_the_lookup(bm, monkeypatch):
     assert bm.find_python_url() == "https://example.invalid/py.tar.gz"
 
 
+def test_the_known_python_is_used_and_the_newest_only_when_it_is_gone(bm, monkeypatch):
+    monkeypatch.delenv("FASTDOCS_PYTHON_URL", raising=False)
+    monkeypatch.setattr(bm, "is_there", lambda url: True)
+    assert bm.find_python_url() == bm.KNOWN_PYTHON and bm.pick_python_asset([bm.KNOWN_PYTHON.removeprefix("https://github.com")])
+
+    asked = []
+    monkeypatch.setattr(bm, "is_there", lambda url: False)
+    monkeypatch.setattr(bm.urllib.request, "urlopen", lambda *a, **k: asked.append(a) or (_ for _ in ()).throw(OSError("offline")))
+    with pytest.raises(OSError):
+        bm.find_python_url()
+    assert asked  # it went on to look the newest one up
+
+
 # ---------- stages and checks ----------
 
 def test_stage_selection(bm):
@@ -72,16 +85,25 @@ def test_building_is_refused_off_apple_silicon_and_points_to_the_cloud(bm):
 
 def test_only_the_dmg_is_kept(bm, tmp_path):
     out = tmp_path / "out"
-    (out / "mac-arm64" / "FastDocs.app").mkdir(parents=True)
-    (out / "mac-arm64" / "FastDocs.app" / "big").write_bytes(b"x" * 500)
-    (out / "FastDocs-0.1.0-arm64.dmg").write_bytes(b"d" * 10)
+    (out / "mac-arm64" / "WiWiPhotography.app").mkdir(parents=True)
+    (out / "mac-arm64" / "WiWiPhotography.app" / "big").write_bytes(b"x" * 500)
+    (out / "WiWiPhotography-0.1.0-arm64.dmg").write_bytes(b"d" * 10)
     (out / "builder-debug.yml").write_text("x")
     assert bm.tidy_output(out) > 500
-    assert [p.name for p in out.iterdir()] == ["FastDocs-0.1.0-arm64.dmg"]
+    assert [p.name for p in out.iterdir()] == ["WiWiPhotography-0.1.0-arm64.dmg"]
 
 
 def test_site_packages_location(bm, tmp_path):
     assert bm.site_packages(tmp_path / "python") == tmp_path / "python" / "lib" / "python3.11" / "site-packages"
+
+
+def test_compiled_files_never_need_rewriting_inside_the_signed_app(bm, tmp_path, monkeypatch):
+    commands = []
+    monkeypatch.setattr(bm.subprocess, "run", lambda cmd, **_: commands.append(cmd) or argparse.Namespace(returncode=0))
+    bm.stage_compile(tmp_path)
+    assert all("-f" in c and "unchecked-hash" in c for c in commands) and len(commands) == 2
+    assert commands[0][-1].endswith("site-packages") and "-x" not in commands[0]
+    assert commands[1][commands[1].index("-x") + 1] == "site-packages"  # not compiled a second time
 
 
 # ---------- the signing hook ----------
@@ -98,7 +120,7 @@ def run_hook(tmp_path, platform, codesign_exit=0):
     script.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\nexit {codesign_exit}\n')
     script.chmod(0o755)
     code = ("require(process.argv[1]).default({electronPlatformName: process.argv[2], appOutDir: '/out', "
-            "packager: {appInfo: {productFilename: 'FastDocs'}}}).then(() => process.exit(0), () => process.exit(7))")
+            "packager: {appInfo: {productFilename: 'WiWiPhotography'}}}).then(() => process.exit(0), () => process.exit(7))")
     r = subprocess.run([NODE, "-e", code, str(BUILD / "mac-adhoc-sign.js"), platform],
                        env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}, capture_output=True, text=True)
     return r.returncode, calls.read_text().splitlines()
@@ -108,7 +130,7 @@ def run_hook(tmp_path, platform, codesign_exit=0):
 def test_the_hook_signs_ad_hoc_and_then_verifies(tmp_path):
     code, calls = run_hook(tmp_path, "darwin")
     assert code == 0
-    assert calls == ["--force --deep --sign - /out/FastDocs.app", "--verify --deep --strict /out/FastDocs.app"]
+    assert calls == ["--force --deep --sign - /out/WiWiPhotography.app", "--verify --deep --strict /out/WiWiPhotography.app"]
 
 
 @pytest.mark.skipif(not NODE or os.name == "nt", reason="needs node and a POSIX shell")
@@ -131,7 +153,7 @@ def test_mac_installer_configuration():
     assert mac["target"] == [{"target": "dmg", "arch": ["arm64"]}]  # Apple Silicon only: see BUILDING-MAC.md
     assert mac["identity"] is None and mac["hardenedRuntime"] is False  # signed ad hoc by the hook, not by electron-builder
     assert mac["minimumSystemVersion"] == "14.0"  # PyTorch's Apple Silicon build needs macOS 14
-    assert mac["artifactName"] == "FastDocs-${version}-${arch}.dmg"
+    assert mac["artifactName"] == "WiWiPhotography-${version}-${arch}.dmg"
     assert {"x": 390, "y": 190, "type": "link", "path": "/Applications"} in dmg["contents"]  # drag-to-Applications window
     assert (ROOT / "build" / "icon.png").stat().st_size > 0  # electron-builder turns the 1024 px png into the Mac icon
 
@@ -141,10 +163,12 @@ def test_mac_cloud_workflow():
 
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build-mac.yml").read_text(encoding="utf-8"))
     job = wf["jobs"]["dmg"]
-    assert job["runs-on"] == "macos-15"  # Apple Silicon. macos-14 was retired in Nov 2026; "-intel" labels are Intel Macs
+    assert job["runs-on"] == "${{ inputs.runner }}"
+    choice = wf[True]["workflow_dispatch"]["inputs"]["runner"]  # YAML 1.1 reads the key "on" as True
+    assert choice["default"] == "macos-15" and choice["options"] == ["macos-15", "macos-26"]  # Apple Silicon; "-intel" labels are not
     assert any(s.get("run") == "python3 build/build_mac.py" for s in job["steps"])
     upload = next(s for s in job["steps"] if "upload-artifact" in s.get("uses", ""))
-    assert upload["with"]["path"].endswith("FastDocs-*-arm64.dmg") and upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["path"].endswith("WiWiPhotography-*-arm64.dmg") and upload["with"]["if-no-files-found"] == "error"
     log = next(s for s in job["steps"] if s.get("name", "").startswith("Keep the build log"))
     assert log["if"] == "always()" and log["with"]["path"].endswith("build.log")  # a failed build still leaves its log
     assert any("df -h" in s.get("run", "") for s in job["steps"])  # shows the runner's free disk space
@@ -167,9 +191,9 @@ def test_mac_install_guide_covers_the_gatekeeper_step_in_both_languages(tmp_path
     mk = load("make_install_guide")
     sections = mk.mac_guide("0.1.0")
     md = mk.to_markdown(sections)
-    assert "FastDocs-0.1.0-arm64.dmg" in md and "Open Anyway" in md and "Apple M" in md
-    assert "Intel" in md and "macOS 14" in md and "~/Library/Application Support/FastDocs" in md
-    assert "Cài đặt FastDocs trên máy Mac" in md and "Vẫn mở" in md and "Control" in md
+    assert "WiWiPhotography-0.1.0-arm64.dmg" in md and "Open Anyway" in md and "Apple M" in md
+    assert "Intel" in md and "macOS 14" in md and "~/Library/Application Support/WiWiPhotography" in md
+    assert "Cài đặt WiWiPhotography trên máy Mac" in md and "Vẫn mở" in md and "Control" in md
     assert [len(s["steps"]) for s in sections] == [5, 5]
     out = tmp_path / "g.docx"
     mk.to_docx(sections, out)
@@ -185,11 +209,11 @@ def test_the_window_address_is_found_only_once_the_app_has_loaded():
         r = subprocess.run([sys.executable, str(BUILD / "cdp_page_url.py")], input=json.dumps(pages), capture_output=True, text=True)
         return r.stdout.strip()
 
-    splash = {"type": "page", "title": "FastDocs", "url": "data:text/html;charset=utf-8,..."}
-    ready = {"type": "page", "title": "FastDocs", "url": "http://127.0.0.1:41963/#/projects?open=3"}
+    splash = {"type": "page", "title": "WiWiPhotography", "url": "data:text/html;charset=utf-8,..."}
+    ready = {"type": "page", "title": "WiWiPhotography", "url": "http://127.0.0.1:41963/#/projects?open=3"}
     assert pick([splash]) == ""  # still "Starting…"
     assert pick([splash, ready]) == "http://127.0.0.1:41963/"
-    assert pick([{"type": "page", "title": "Other", "url": "http://127.0.0.1:5/"}, {"type": "service_worker", "title": "FastDocs", "url": "http://127.0.0.1:5/"}]) == ""
+    assert pick([{"type": "page", "title": "Other", "url": "http://127.0.0.1:5/"}, {"type": "service_worker", "title": "WiWiPhotography", "url": "http://127.0.0.1:5/"}]) == ""
     assert pick([]) == ""
     r = subprocess.run([sys.executable, str(BUILD / "cdp_page_url.py")], input="not json", capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout == ""  # the app not answering yet is normal, not an error
@@ -200,8 +224,9 @@ def test_the_smoke_test_script_is_valid_and_checks_what_matters():
     script = BUILD / "smoke_test_mac.sh"
     assert subprocess.run(["bash", "-n", str(script)], capture_output=True).returncode == 0  # no syntax errors
     text = script.read_text(encoding="utf-8")
-    for must in ("codesign --verify --deep --strict", "LSMinimumSystemVersion", "--offline", "api/health", "api/dashboard", "paddlex/.copied-"):
+    for must in ("codesign --verify --deep --strict", "LSMinimumSystemVersion", "--offline", "api/health", "api/dashboard", "paddlex/.copied-", "export?format=pdf", "export?format=xlsx", "api/stats/export", "api/backup/download"):
         assert must in text, must
+    assert text.count("signature_still_valid") >= 3  # checked again after each step that runs the app
     assert text.count("cp -R \"$RES/models\"") == 1  # it tests a copy: the app must stay as it was built
 
 

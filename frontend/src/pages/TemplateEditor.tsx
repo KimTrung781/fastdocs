@@ -5,6 +5,7 @@ import FieldsTab from "../components/FieldsTab";
 import GenerateTab from "../components/GenerateTab";
 import { SOURCE_LABEL } from "../types";
 import type { TemplateDetail } from "../types";
+import { ask } from "../ask";
 
 type TabId = "fields" | "generate";
 
@@ -41,7 +42,7 @@ export default function TemplateEditor() {
   }
 
   async function remove() {
-    if (!tpl || !window.confirm(`Delete the template "${tpl.name}"? This can't be undone.`)) return;
+    if (!tpl || !(await ask(`Delete the template "${tpl.name}"? This can't be undone.`, "Delete template"))) return;
     try {
       await api.deleteTemplate(tid);
       navigate("/templates");
@@ -71,6 +72,7 @@ export default function TemplateEditor() {
           <input
             className="title-input"
             aria-label="Template name"
+            maxLength={200}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={rename}

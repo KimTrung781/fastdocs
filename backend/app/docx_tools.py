@@ -18,6 +18,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from .extract import LABEL_VALUE, split_label_value
+from .textutil import xml_safe
 
 _HAS_LETTER = re.compile(r"[^\W\d_]")
 
@@ -140,7 +141,7 @@ def docx_from_lines(lines: list[str]) -> bytes:
     """A plain Word document from text read off a PDF or a scan (the layout is not preserved)."""
     doc = Document()
     for line in lines:
-        doc.add_paragraph(line)
+        doc.add_paragraph(xml_safe(line))
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -148,6 +149,7 @@ def docx_from_lines(lines: list[str]) -> bytes:
 
 def replace_span(par: Paragraph, start: int, end: int, new: str) -> bool:
     """Replace text[start:end] of a paragraph, keeping the formatting of the run where the text starts."""
+    new = xml_safe(new)
     runs = list(par.runs)
     bounds, pos = [], 0
     for r in runs:

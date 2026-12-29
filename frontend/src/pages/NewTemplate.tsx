@@ -46,7 +46,7 @@ export default function NewTemplate() {
         <div className="fields">
           <label className="wide">
             Name
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <input autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="wide">
             Description

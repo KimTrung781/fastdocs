@@ -216,7 +216,7 @@ def test_scan_becomes_a_template_via_ocr(client, stub_ocr):
     client.delete(f"/api/templates/{tpl['id']}")
 
 
-def test_scan_without_ocr_packages_gives_a_clear_error(client):
+def test_scan_without_ocr_packages_gives_a_clear_error(client, no_ocr_packages):
     r = create(client, make_png(), filename="scan.png")
     assert r.status_code == 422 and "OCR packages" in r.json()["detail"]
     assert all(t["source_name"] != "scan.png" for t in client.get("/api/templates").json())  # nothing half-created
@@ -240,3 +240,14 @@ def test_template_name_and_description_can_be_edited(client, template):
     r = client.patch(f"/api/templates/{template['id']}", json={"name": " Mẫu mới ", "description": "dùng cho khách"}).json()
     assert r["name"] == "Mẫu mới" and r["description"] == "dùng cho khách"
     assert [t["name"] for t in client.get("/api/templates").json()][0] == "Mẫu mới"
+
+
+def test_hidden_characters_in_a_value_do_not_break_the_word_file():
+    import io as _io
+
+    from docx import Document as _Document
+
+    from app import docx_tools
+
+    data = docx_tools.docx_from_lines(["Name: \x02Al\ufffepha\x0c"])
+    assert _Document(_io.BytesIO(data)).paragraphs[0].text == "Name: Alpha"

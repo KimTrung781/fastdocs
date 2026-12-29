@@ -20,6 +20,14 @@ export interface Project {
   status: Status;
   started_at: string; // "YYYY-MM-DD"
   ended_at: string | null; // only while status is "ended"
+  service_type: string;
+  invoice_number: string;
+  first_payment_at: string | null;
+  second_payment_at: string | null;
+  contract_value: number; // whole dong; 0 = not entered
+  first_payment_amount: number;
+  second_payment_amount: number;
+  quote_id: number | null; // the quotation it was created from
   created_at: string;
   updated_at: string;
   documents: Doc[];
@@ -35,13 +43,13 @@ export const STATUSES: Status[] = ["started", "first_payment_done", "second_paym
 
 export const STATUS_LABEL: Record<Status, string> = {
   started: "Started",
-  first_payment_done: "First payment done",
-  second_payment_done: "Second payment done",
+  first_payment_done: "1st payment",
+  second_payment_done: "2nd payment",
   service_done: "Service done",
   ended: "Ended",
 };
 
-export const DOC_SLOTS = 4;
+export const DOC_SLOTS = 10;
 
 /** Today as YYYY-MM-DD in the person's own time zone (what a date input expects). */
 export const todayIso = () => {
@@ -127,3 +135,126 @@ export interface PreviewParagraph {
 }
 
 export const SOURCE_LABEL: Record<Template["source_kind"], string> = { docx: "Word", pdf: "PDF", image: "Image" };
+
+// ---- statistics export ----
+
+export type PeriodKind = "month" | "quarter";
+export type SortBy = "service" | "started";
+
+export interface EventCounts {
+  started: number;
+  first_payments: number;
+  second_payments: number;
+  ended: number;
+}
+
+export interface Stats {
+  period: { kind: PeriodKind; year: number; index: number; label: string; start: string; end: string };
+  totals: EventCounts & { projects: number };
+  money: { received_first: number; received_second: number; received: number; contracted: number };
+  payments_without_amount: number;
+  owed: {
+    total: number;
+    without_value: number;
+    amount_without_date: number;
+    projects: { id: number; name: string; service_type: string; contract_value: number; received: number; still_owed: number }[];
+  };
+  started_by_status: Record<Status, number>;
+  by_service: (EventCounts & { service_type: string; received: number })[];
+  projects: { id: number; name: string; service_type: string; status: Status; activity: string[] }[];
+}
+
+// ---- quotations ----
+
+export interface QuoteItem {
+  description: string;
+  unit: string;
+  qty: number;
+  unit_price: number; // whole dong
+}
+
+export interface QuoteFields {
+  customer_name: string;
+  contact: string;
+  customer_id: string;
+  quote_number: string;
+  quote_date: string;
+  valid_date: string | null;
+  project_name: string;
+  service_type: string; // for the project made from it; not printed
+  shooting_time: string;
+  items: QuoteItem[];
+  vat_rate: number;
+  words_language: "vi" | "en";
+  prepared_by: string;
+  notes: string;
+}
+
+export interface Quote extends QuoteFields {
+  id: number;
+  amount: number;
+  vat: number;
+  grand: number;
+  words: string;
+  project_id: number | null; // the project created from it
+  project_contract_value: number;
+}
+
+export interface QuoteSummary {
+  id: number;
+  quote_number: string;
+  customer_name: string;
+  project_name: string;
+  quote_date: string;
+  grand: number;
+}
+
+export const fmtVnd = (n: number) => `${n.toLocaleString("en-US")} VND`;
+
+/** Money boxes keep the typed text: digits only, shown with thousands separators. */
+export const asAmount = (text: string, maxDigits = 12) =>
+  text
+    .replace(/\D/g, "")
+    .replace(/^0+(?=\d)/, "")
+    .slice(0, maxDigits)
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export const amountOf = (text: string) => Number(text.replace(/\D/g, "") || 0);
+/** How a stored amount appears in its box (empty when not entered). */
+export const amountText = (n: number) => (n ? asAmount(String(n)) : "");
+
+/** Same sums as the server (whole dong, halves rounded up), worked out in integers so they always agree. */
+export const lineTotal = (i: { qty: number; unit_price: number }) =>
+  Math.floor((Math.round(i.qty * 100) * i.unit_price + 50) / 100);
+export const vatOf = (amount: number, rate: number) => Math.floor((amount * Math.round(rate * 100) + 5000) / 10000);
+
+// ---- backup and restore ----
+
+export interface Counts {
+  projects: number;
+  documents: number;
+  templates: number;
+  quotes: number;
+}
+
+export interface BackupInfo extends Counts {
+  size: number; // bytes
+  previous: (Counts & { saved_at: string | null }) | null; // what the last restore replaced
+}
+
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const countsText = (c: Counts) =>
+  `${many(c.projects, "project")}, ${many(c.documents, "document")}, ${many(c.templates, "template")} and ${many(c.quotes, "quotation")}`;
+
+export const fmtBytes = (n: number) =>
+  n >= 1024 * 1024 * 1024
+    ? `${(n / 1024 ** 3).toFixed(1)} GB`
+    : n >= 1024 * 1024
+      ? `${(n / 1024 ** 2).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+export const fmtDateTime = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? "an unknown date"
+    : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};

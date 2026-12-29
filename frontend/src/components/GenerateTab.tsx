@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { api } from "../api";
+import { api, saveBlob } from "../api";
 import type { Project, TemplateDetail } from "../types";
+import { ask } from "../ask";
 
 const norm = (s: string) => s.normalize("NFC").trim().toLowerCase();
 
@@ -55,12 +56,13 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
     const empty = tpl.fields.filter((f) => !(values[f.id] ?? "").trim());
     if (
       empty.length > 0 &&
-      !window.confirm(
+      !(await ask(
         `${empty.length} ${empty.length === 1 ? "field is" : "fields are"} empty (${empty
           .slice(0, 3)
           .map((f) => f.name)
-          .join(", ")}${empty.length > 3 ? ", …" : ""}) and will be left blank in the document. Generate anyway?`
-      )
+          .join(", ")}${empty.length > 3 ? ", …" : ""}) and will be left blank in the document. Generate anyway?`,
+        "Generate anyway",
+      ))
     )
       return;
     setBusy(true);
@@ -71,15 +73,8 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
       for (const f of tpl.fields) payload[String(f.id)] = values[f.id] ?? "";
       const blob = await api.generate(tpl.id, payload, filename);
       const name = filename.trim().toLowerCase().endsWith(".docx") ? filename.trim() : `${filename.trim() || tpl.name}.docx`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      setDone(`Created ${name}.`);
+      saveBlob(blob, name);
+      setDone(`${name} is ready: choose where to save it.`);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -133,7 +128,7 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
           {error}
         </p>
       )}
-      {done && <p className="ok">{done} It should be in your downloads.</p>}
+      {done && <p className="ok">{done}</p>}
       <div>
         <button className="btn btn-primary" type="submit" disabled={busy}>
           {busy ? "Creating…" : "Create Word file"}

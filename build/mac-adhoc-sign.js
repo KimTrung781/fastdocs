@@ -1,7 +1,7 @@
 // electron-builder "afterPack" hook, used for the Mac build only.
 //
 // Without an Apple Developer certificate electron-builder leaves the app unsigned, and on a Mac with an Apple
-// chip a repacked app whose signature no longer matches will not open at all ("FastDocs is damaged"). Signing it
+// chip a repacked app whose signature no longer matches will not open at all ("WiWiPhotography is damaged"). Signing it
 // "ad hoc" (an identity of "-", which needs no certificate) gives a consistent signature, so macOS shows its
 // normal "cannot verify the developer" prompt instead, which a person can approve once.
 const { execFileSync } = require("node:child_process");

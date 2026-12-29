@@ -20,7 +20,21 @@ def run_scan(fn, *args):
     return _executor.submit(fn, *args).result()
 
 
+DAMAGED = "This file could not be opened. It may be damaged, or not really a PDF, Word or picture file."
+# the errors the file readers raise for a file they cannot make sense of
+UNREADABLE = {"PdfiumError", "UnidentifiedImageError", "PackageNotFoundError", "BadZipFile", "XMLSyntaxError"}
+
+
 def friendly_error(e: Exception) -> str:
+    name = type(e).__name__
+    if name == "PdfiumError" and "password" in str(e).lower():
+        return "This PDF is locked with a password. Save a copy without the password and upload that one."
+    if name in UNREADABLE:
+        return DAMAGED
+    if name == "DecompressionBombError":
+        return "This picture is too large to read. Save a smaller copy and upload that one."
+    if name == "MemoryError":
+        return "There was not enough memory to read this document. Close other programs, then press Scan again."
     if type(e).__name__ == "OCRDependencyError":
         return "The OCR packages are not installed, so scans and photos cannot be read yet. See the README, step 0."
     if isinstance(e, ModuleNotFoundError):
@@ -28,14 +42,30 @@ def friendly_error(e: Exception) -> str:
     return f"{type(e).__name__}: {e}"[:500]
 
 
+# kept in "error" while a document is read for the second time, after the app went away during the first
+SECOND_TRY = "second try"
+INTERRUPTED = "Reading this document was interrupted twice (the app closed or stopped). Press Scan again to retry."
+
+
 def requeue_unfinished() -> None:
-    """After a restart, pick up documents that were waiting or mid-scan."""
+    """After a restart, pick up documents that were waiting or mid-scan.
+
+    A document that was being read when the app went away is tried once more. If it happens again it is
+    marked as failed: a file that crashes the OCR engine would otherwise close the app at every start.
+    """
     with SessionLocal() as db:
-        ids = db.scalars(
-            select(models.Document.id).where(models.Document.status.in_(("queued", "processing")))
+        docs = db.scalars(
+            select(models.Document).where(models.Document.status.in_(("queued", "processing")))
         ).all()
-        for doc_id in ids:
-            db.get(models.Document, doc_id).status = "queued"
+        ids = []
+        for doc in docs:
+            if doc.status == "processing" and doc.error == SECOND_TRY:
+                doc.status, doc.error = "failed", INTERRUPTED
+                continue
+            if doc.status == "processing":
+                doc.error = SECOND_TRY
+            doc.status = "queued"
+            ids.append(doc.id)
         db.commit()
     for doc_id in ids:
         enqueue(doc_id)
@@ -46,7 +76,8 @@ def process_document(doc_id: int) -> None:
         doc = db.get(models.Document, doc_id)
         if doc is None:  # removed while it was waiting
             return
-        doc.status, doc.error = "processing", ""
+        doc.status = "processing"
+        doc.error = SECOND_TRY if doc.error == SECOND_TRY else ""
         db.commit()
 
         try:
@@ -94,5 +125,5 @@ def process_document(doc_id: int) -> None:
                 )
             )
         doc.ocr_text = "\n".join(result.lines)
-        doc.engine, doc.page_count, doc.status = result.engine, result.pages, "done"
+        doc.engine, doc.page_count, doc.status, doc.error = result.engine, result.pages, "done", ""
         db.commit()

@@ -1,4 +1,4 @@
-// Electron shell for FastDocs: starts the Python backend, shows a window on it, and looks after both.
+// Electron shell for WiWiPhotography: starts the Python backend, shows a window on it, and looks after both.
 const { app, BrowserWindow, dialog, net, session, shell } = require("electron");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -28,7 +28,7 @@ function openLog() {
   } catch {
     /* first run */
   }
-  fs.appendFileSync(file, `\n--- FastDocs started ${new Date().toISOString()} ---\n`);
+  fs.appendFileSync(file, `\n--- WiWiPhotography started ${new Date().toISOString()} ---\n`);
   return { file, fd: fs.openSync(file, "a") };
 }
 
@@ -55,8 +55,9 @@ function freePort() {
 }
 
 function backendCommand(port) {
-  // -X utf8: the embedded Python ignores PYTHON* environment variables, so ask for UTF-8 on the command line
-  const args = ["-X", "utf8", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", String(port), "--log-level", "warning"];
+  // -X utf8: the embedded Python ignores PYTHON* environment variables, so ask for UTF-8 on the command line.
+  // -s (installed app): a computer with its own Python must not lend us the packages installed for it.
+  const args = [...(app.isPackaged ? ["-s"] : []), "-X", "utf8", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", String(port), "--log-level", "warning"];
 
   if (app.isPackaged) {
     // The installed app is self-contained: its own Python, backend, web pages and OCR models live
@@ -83,13 +84,23 @@ function backendCommand(port) {
   return { cmd, args, cwd: path.join(__dirname, "..", "backend"), env: {} };
 }
 
+/** The person's environment, without settings meant for some other Python on their computer. */
+function baseEnv() {
+  const env = { ...process.env };
+  if (app.isPackaged) {
+    delete env.PYTHONHOME;
+    delete env.PYTHONPATH;
+  }
+  return env;
+}
+
 function startBackend(port, log, envOverrides = {}) {
   const { cmd, args, cwd, env } = backendCommand(port);
   const child = spawn(cmd, args, {
     cwd,
     windowsHide: true, // no console window flashing up on Windows
     stdio: ["ignore", log.fd, log.fd],
-    env: { ...process.env, ...env, ...envOverrides, FASTDOCS_DATA_DIR: app.getPath("userData"), PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+    env: { ...baseEnv(), ...env, ...envOverrides, FASTDOCS_DATA_DIR: app.getPath("userData"), PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
   });
   const exited = new Promise((resolve) => {
     child.once("error", (error) => resolve({ error }));
@@ -106,7 +117,7 @@ const EXIT_HINTS = {
 
 function describeExit(info, cmd) {
   if (info.error) return `Could not start Python (${cmd}): ${info.error.message}`;
-  const base = `The FastDocs service stopped (${info.signal ? `signal ${info.signal}` : `exit code ${info.code}`}).`;
+  const base = `The WiWiPhotography service stopped (${info.signal ? `signal ${info.signal}` : `exit code ${info.code}`}).`;
   return EXIT_HINTS[info.code] ? `${base} ${EXIT_HINTS[info.code]}` : base;
 }
 
@@ -132,7 +143,7 @@ async function waitUntilReady(port, exited, cmd) {
     const early = await Promise.race([(exited || never).then((info) => ({ info })), new Promise((r) => setTimeout(() => r(null), 300))]);
     if (early) throw new Error(describeExit(early.info, cmd));
   }
-  throw new Error(`The FastDocs service did not start within ${START_TIMEOUT_MS / 1000} seconds.`);
+  throw new Error(`The WiWiPhotography service did not start within ${START_TIMEOUT_MS / 1000} seconds.`);
 }
 
 function killBackend() {
@@ -169,7 +180,7 @@ async function prepareModelCache() {
   const target = path.join(app.getPath("userData"), "paddlex");
   const marker = path.join(target, `.copied-${app.getVersion()}`);
   if (!fs.existsSync(marker)) {
-    await win?.webContents.executeJavaScript("document.body && (document.body.lastElementChild.lastElementChild.textContent = 'Preparing FastDocs for the first time…')").catch(() => {});
+    await win?.webContents.executeJavaScript("document.body && (document.body.lastElementChild.lastElementChild.textContent = 'Preparing WiWiPhotography for the first time…')").catch(() => {});
     fs.rmSync(target, { recursive: true, force: true });
     await fs.promises.cp(source, target, { recursive: true });
     fs.writeFileSync(marker, "ok");
@@ -192,10 +203,10 @@ function shutdown(code, title, message) {
 
 const SPLASH =
   "data:text/html;charset=utf-8," +
-  encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>FastDocs</title>
+  encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>WiWiPhotography</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <body style="margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f5f6f4;color:#1c2722">
-<div style="height:48px;background:#17541f;color:#fff;display:flex;align-items:center;padding:0 20px;font-weight:600">FastDocs</div>
+<div style="height:48px;background:#17541f;color:#fff;display:flex;align-items:center;padding:0 20px;font-weight:600">WiWiPhotography</div>
 <div style="display:flex;height:calc(100vh - 48px);align-items:center;justify-content:center;color:#66756d">Starting…</div></body>`);
 
 function createWindow() {
@@ -205,7 +216,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     autoHideMenuBar: true,
-    title: "FastDocs",
+    title: "WiWiPhotography",
     icon: ICON,
     backgroundColor: "#f5f6f4",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -234,6 +245,24 @@ function filenameFrom(disposition) {
   return plain ? plain[1].trim() : "";
 }
 
+/** File systems limit a name to 255 bytes, and Vietnamese letters take up to three bytes each. */
+function shortName(name, bytes = 120) {
+  const ext = path.extname(name).slice(0, 12);
+  let stem = [...name.slice(0, name.length - path.extname(name).length)];
+  while (stem.length && Buffer.byteLength(stem.join("") + ext) > bytes) stem.pop();
+  return (stem.join("").trim() || "document") + ext;
+}
+
+/** Remove the copies made by "Open original" in earlier sessions. */
+function clearOpenedCopies() {
+  try {
+    fs.rmSync(path.join(app.getPath("temp"), "WiWiPhotography"), { recursive: true, force: true });
+  } catch (err) {
+    // Windows will not delete a file that Word still has open: it can stay until next time
+    console.warn("Some opened copies are still in use:", err.message);
+  }
+}
+
 /** "Open original": fetch the file and hand it to the person's own program (Word, a PDF viewer, ...). */
 async function openOriginal(url) {
   try {
@@ -242,8 +271,8 @@ async function openOriginal(url) {
     let name = filenameFrom(res.headers.get("content-disposition") || "") || "document";
     const type = (res.headers.get("content-type") || "").split(";")[0].trim();
     if (!path.extname(name)) name += EXTENSION_BY_TYPE[type] || ""; // without an extension nothing can open it
-    name = name.replace(/[\\/:*?"<>|]+/g, "_");
-    const dir = path.join(app.getPath("temp"), "FastDocs");
+    name = shortName(name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_"));
+    const dir = path.join(app.getPath("temp"), "WiWiPhotography");
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${Date.now()}-${name}`);
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
@@ -251,7 +280,7 @@ async function openOriginal(url) {
     if (problem) console.error(`Could not open ${file}: ${problem}`);
   } catch (err) {
     console.error("Open original failed:", err);
-    if (!NO_DIALOGS) dialog.showErrorBox("FastDocs", `The original could not be opened: ${err.message}`);
+    if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", `The original could not be opened: ${err.message}`);
   }
 }
 
@@ -278,10 +307,31 @@ function guardNavigation(webContents) {
   });
 }
 
+// ---------- data from before the app was renamed ----------
+
+/** The app used to be called FastDocs and kept its data under that name. Copy it over once; the old folder stays as a backup. */
+function adoptOldData() {
+  const target = app.getPath("userData");
+  const old = path.join(path.dirname(target), "FastDocs");
+  const db = path.join(target, "fastdocs.db");
+  try {
+    if (fs.existsSync(db) || !fs.existsSync(path.join(old, "fastdocs.db"))) return;
+    fs.mkdirSync(target, { recursive: true });
+    if (fs.existsSync(path.join(old, "files"))) fs.cpSync(path.join(old, "files"), path.join(target, "files"), { recursive: true });
+    fs.copyFileSync(path.join(old, "fastdocs.db"), `${db}.part`);
+    fs.renameSync(`${db}.part`, db); // last, so an interrupted copy is simply done again next time
+    console.log(`Copied the data of the earlier version from ${old}`);
+  } catch (err) {
+    console.error("Could not copy the earlier version's data:", err);
+    if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", `Your earlier projects could not be copied from ${old}.\nThey are still there. ${err.message}`);
+    app.exit(4); // starting now would create an empty database and hide the old projects for good
+  }
+}
+
 // ---------- start up ----------
 
 async function main() {
-  fs.rmSync(path.join(app.getPath("temp"), "FastDocs"), { recursive: true, force: true }); // old "Open original" copies
+  clearOpenedCopies();
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   createWindow();
 
@@ -300,12 +350,12 @@ async function main() {
   try {
     await waitUntilReady(port, exited, cmd);
   } catch (err) {
-    return shutdown(2, "FastDocs could not start", `${err.message}\n\nThe end of the log:\n${tail(log.file)}\n\nFull log: ${log.file}`);
+    return shutdown(2, "WiWiPhotography could not start", `${err.message}\n\nThe end of the log:\n${tail(log.file)}\n\nFull log: ${log.file}`);
   }
 
   // From here on, a backend that dies is something the person must hear about.
   exited?.then((info) => {
-    if (!quitting) shutdown(3, "FastDocs stopped", `${describeExit(info, cmd)}\n\nThe end of the log:\n${tail(log.file)}\n\nFull log: ${log.file}`);
+    if (!quitting) shutdown(3, "WiWiPhotography stopped", `${describeExit(info, cmd)}\n\nThe end of the log:\n${tail(log.file)}\n\nFull log: ${log.file}`);
   });
 
   if (!win) return; // closed while starting
@@ -316,7 +366,8 @@ async function main() {
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // already running: the first copy takes over
 } else {
-  if (process.platform === "win32") app.setAppUserModelId("com.fastdocs.app");
+  adoptOldData();
+  if (process.platform === "win32") app.setAppUserModelId("com.wiwiphotography.app");
   app.on("second-instance", () => {
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -332,5 +383,8 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault(); // wait (up to 3 s) for the backend to stop, then really quit
     stopBackendGracefully().then(() => app.exit(0));
   });
-  app.whenReady().then(main);
+  app
+    .whenReady()
+    .then(main)
+    .catch((err) => shutdown(5, "WiWiPhotography could not start", `${err.message}\n\nClose other programs and open WiWiPhotography again.`));
 }

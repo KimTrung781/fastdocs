@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from .textutil import nfc
+
 Status = Literal["started", "first_payment_done", "second_payment_done", "service_done", "ended"]
 DocStatus = Literal["queued", "processing", "done", "failed"]
 
@@ -13,6 +15,32 @@ def _as_utc(v: datetime) -> datetime:
 
 
 UTCDateTime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
+def _tidy(v: str | None) -> str | None:
+    """Trim and collapse runs of spaces, so "Wedding " and "Wedding" count as the same service type."""
+    return " ".join(nfc(v).split()) if v is not None else None
+
+
+def _required(v: str | None) -> str | None:
+    if v == "":
+        raise ValueError("Give it a name.")
+    return v
+
+
+def _business_day(v: date | None) -> date | None:
+    """A year typed short ("26" becomes the year 0026) is a valid date, so it has to be caught here."""
+    if v is not None and not 2000 <= v.year <= 2100:
+        raise ValueError(f"Check the date {v:%d/%m}/{v.year}: the year must be between 2000 and 2100.")
+    return v
+
+
+TidyText = Annotated[str, AfterValidator(_tidy)]
+NameText = Annotated[str, AfterValidator(_tidy), AfterValidator(_required)]
+LongText = Annotated[str, AfterValidator(nfc)]  # several lines: kept as typed
+Day = Annotated[date, AfterValidator(_business_day)]
+
+MAX_VND = 999_999_999_999  # whole đồng, 12 digits: far above any contract, and the most the money boxes take
 
 
 class DocumentOut(BaseModel):
@@ -61,19 +89,33 @@ class ParamPatch(BaseModel):
 
 
 class ProjectIn(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    name: NameText = Field(min_length=1, max_length=200)
+    description: LongText = ""
     status: Status = "started"
-    started_at: date | None = None  # defaults to today
-    ended_at: date | None = None  # only kept when the status is "ended"
+    started_at: Day | None = None  # defaults to today
+    ended_at: Day | None = None  # only kept when the status is "ended"
+    service_type: TidyText = Field(default="", max_length=80)
+    invoice_number: TidyText = Field(default="", max_length=60)
+    first_payment_at: Day | None = None
+    second_payment_at: Day | None = None
+    contract_value: int = Field(default=0, ge=0, le=MAX_VND)
+    first_payment_amount: int = Field(default=0, ge=0, le=MAX_VND)
+    second_payment_amount: int = Field(default=0, ge=0, le=MAX_VND)
 
 
 class ProjectPatch(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
+    name: NameText | None = Field(default=None, min_length=1, max_length=200)
+    description: LongText | None = None
     status: Status | None = None
-    started_at: date | None = None
-    ended_at: date | None = None
+    started_at: Day | None = None
+    ended_at: Day | None = None
+    service_type: TidyText | None = Field(default=None, max_length=80)
+    invoice_number: TidyText | None = Field(default=None, max_length=60)
+    first_payment_at: Day | None = None  # null clears it
+    second_payment_at: Day | None = None
+    contract_value: int | None = Field(default=None, ge=0, le=MAX_VND)  # 0 clears it
+    first_payment_amount: int | None = Field(default=None, ge=0, le=MAX_VND)
+    second_payment_amount: int | None = Field(default=None, ge=0, le=MAX_VND)
 
 
 class ProjectOut(BaseModel):
@@ -85,6 +127,14 @@ class ProjectOut(BaseModel):
     status: Status
     started_at: date
     ended_at: date | None
+    service_type: str
+    invoice_number: str
+    first_payment_at: date | None
+    second_payment_at: date | None
+    contract_value: int
+    first_payment_amount: int
+    second_payment_amount: int
+    quote_id: int | None
     created_at: UTCDateTime
     updated_at: UTCDateTime
     documents: list[DocumentOut] = []
@@ -122,7 +172,7 @@ class TemplateDetail(TemplateOut):
 
 
 class TemplatePatch(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: NameText | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
 
 

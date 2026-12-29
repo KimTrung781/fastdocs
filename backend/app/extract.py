@@ -5,6 +5,7 @@ OCR (PaddleOCR finds the lines, VietOCR reads them; see ocr_engine.py).
 """
 from __future__ import annotations
 
+import io
 import os
 import re
 import unicodedata
@@ -16,6 +17,10 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 ALLOWED_EXT = IMAGE_EXT | {".pdf", ".docx"}
 PDF_DPI = 300
 MIN_TEXT_CHARS_PER_PAGE = 25  # fewer than this and a PDF is treated as a scan
+MAX_PIXELS = 40_000_000  # more than an A3 page at 300 DPI; a poster at that DPI would run a PC out of memory
+
+# Every reader below takes the whole file into memory first. Reading a scan can take minutes, and Windows
+# refuses to delete or replace a file for as long as it is open.
 
 
 @dataclass
@@ -68,7 +73,7 @@ def read_docx(path: Path) -> Extracted:
     from docx.table import Table
     from docx.text.paragraph import Paragraph
 
-    doc = Document(str(path))
+    doc = Document(io.BytesIO(path.read_bytes()))
     lines: list[str] = []
     params: list[dict] = []
     for child in doc.element.body.iterchildren():
@@ -104,7 +109,7 @@ def read_pdf_text(path: Path) -> Extracted | None:
     """Read a PDF's embedded text; None when it has (almost) none, i.e. it is a scan."""
     import pypdfium2 as pdfium
 
-    pdf = pdfium.PdfDocument(str(path))
+    pdf = pdfium.PdfDocument(path.read_bytes())
     try:
         pages = []
         for page in pdf:
@@ -149,6 +154,20 @@ def group_rows(lines: list[dict]) -> list[list[dict]]:
     return [sorted(r, key=lambda l: l["box"][0]) for r in rows]
 
 
+def render_scale(width: float, height: float) -> float:
+    """Pixels per PDF point: 300 DPI, less for pages so large that the picture would not fit in memory."""
+    return min(PDF_DPI / 72, (MAX_PIXELS / max(width * height, 1)) ** 0.5)
+
+
+def fit_pixels(image):
+    """Shrink a very large picture to MAX_PIXELS."""
+    pixels = image.width * image.height
+    if pixels <= MAX_PIXELS:
+        return image
+    ratio = (MAX_PIXELS / pixels) ** 0.5
+    return image.resize((max(int(image.width * ratio), 1), max(int(image.height * ratio), 1)))
+
+
 def _page_images(path: Path):
     """Yield PIL images for each page of a PDF (rendered by us) or the single image file."""
     from PIL import Image, ImageOps
@@ -156,14 +175,16 @@ def _page_images(path: Path):
     if path.suffix.lower() == ".pdf":
         import pypdfium2 as pdfium
 
-        pdf = pdfium.PdfDocument(str(path))
+        pdf = pdfium.PdfDocument(path.read_bytes())
         try:
             for page in pdf:
-                yield page.render(scale=PDF_DPI / 72).to_pil().convert("RGB")
+                yield page.render(scale=render_scale(*page.get_size())).to_pil().convert("RGB")
         finally:
             pdf.close()
     else:
-        yield ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        with Image.open(io.BytesIO(path.read_bytes())) as picture:
+            image = ImageOps.exif_transpose(picture).convert("RGB")
+        yield fit_pixels(image)
 
 
 def read_with_ocr(path: Path) -> Extracted:

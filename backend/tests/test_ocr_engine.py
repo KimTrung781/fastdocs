@@ -136,3 +136,25 @@ def test_download_creates_its_folder_and_an_interrupted_one_never_counts_as_fini
     ocr_engine._download("https://example.invalid/weights.pth", dest)
     assert dest.read_bytes() == b"first part and the rest"
     assert not dest.with_suffix(".pth.part").exists()
+
+
+# ---------- PaddleOCR and folder names on Windows ----------
+
+def test_a_vietnamese_user_name_is_left_out_of_the_model_path():
+    import ntpath
+
+    resources = "C:\\Users\\Phương Ảnh\\AppData\\Local\\Programs\\WiWiPhotography\\resources"
+    safe = ocr_engine.paddle_safe_path(
+        resources + "\\models\\paddlex", cwd=resources + "\\backend", paths=ntpath, windows=True
+    )
+    assert safe == "..\\models\\paddlex" and safe.isascii()
+
+
+def test_model_paths_that_already_work_are_not_touched():
+    import ntpath
+
+    plain = "C:\\Users\\An\\AppData\\models"
+    accented = "D:\\Ảnh\\models"
+    assert ocr_engine.paddle_safe_path(plain, cwd="C:\\x", paths=ntpath, windows=True) == plain
+    assert ocr_engine.paddle_safe_path(accented, cwd="C:\\x", paths=ntpath, windows=True) == accented  # another drive
+    assert ocr_engine.paddle_safe_path("/Users/Phương/models", windows=False) == "/Users/Phương/models"

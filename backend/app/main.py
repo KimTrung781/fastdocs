@@ -1,6 +1,7 @@
 import shutil
 from contextlib import asynccontextmanager
 from datetime import date
+from typing import Literal
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Response
@@ -8,13 +9,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from . import documents, jobs, models, schemas, templates
+from . import backup, documents, jobs, models, quotes, schemas, stats, templates
 from .security import LocalOnly
-from .db import FILES_DIR, Base, ensure_columns, engine, get_db, migrate_project_data
+from .textutil import collate_key, nfc
+from .db import FILES_DIR, get_db, prepare_database
 
-Base.metadata.create_all(engine)
-ensure_columns()
-migrate_project_data()
+backup.recover()  # first: an interrupted restore must be undone before the data is used
+prepare_database()
 
 
 @asynccontextmanager
@@ -23,10 +24,13 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="FastDocs", lifespan=lifespan)
+app = FastAPI(title="WiWiPhotography", lifespan=lifespan)
 app.add_middleware(LocalOnly)
 app.include_router(documents.router)
 app.include_router(templates.router)
+app.include_router(stats.router)
+app.include_router(quotes.router)
+app.include_router(backup.router)
 
 STATUSES = ("started", "first_payment_done", "second_payment_done", "service_done", "ended")
 
@@ -73,10 +77,21 @@ def dashboard(db: Session = Depends(get_db)):
     }
 
 
+def _by_service_then_start(p: models.Project):
+    """A–Z by service type (projects without one last), then newest start day, then newest created."""
+    return (
+        not p.service_type,
+        collate_key(p.service_type),
+        -p.started_at.toordinal(),
+        -p.id,
+    )
+
+
 @app.get("/api/projects", response_model=list[schemas.ProjectOut])
 def list_projects(
     q: str = "",
     status: schemas.Status | None = None,
+    sort: Literal["service", "started"] = "service",
     db: Session = Depends(get_db),
 ):
     stmt = (
@@ -90,9 +105,24 @@ def list_projects(
     projects = db.scalars(stmt).all()
     if q:
         # casefold in Python: SQLite's LIKE is not case-insensitive for Vietnamese letters.
-        needle = q.casefold()
-        projects = [p for p in projects if needle in p.name.casefold()]
+        # nfc: names saved by an earlier version may hold letters in their two-character form.
+        needle = nfc(q).strip().casefold()
+        projects = [p for p in projects if needle in nfc(p.name).casefold()]
+    if sort == "service":
+        # sorted in Python for the same reason: SQLite can't order Vietnamese letters properly
+        projects = sorted(projects, key=_by_service_then_start)
     return [_out(p) for p in projects]
+
+
+@app.get("/api/service-types", response_model=list[str])
+def service_types(db: Session = Depends(get_db)):
+    """Every service type used so far, for the suggestions in the project form."""
+    used = db.scalars(select(models.Project.service_type).where(models.Project.service_type != "").distinct()).all()
+    used += db.scalars(select(models.Quote.service_type).where(models.Quote.service_type != "").distinct()).all()
+    seen: dict[str, str] = {}
+    for name in sorted(nfc(u) for u in used):  # "Wedding" and "wedding" are one suggestion
+        seen.setdefault(name.casefold(), name)
+    return sorted(seen.values(), key=collate_key)
 
 
 @app.post("/api/projects", response_model=schemas.ProjectOut, status_code=201)
@@ -119,8 +149,11 @@ def update_project(project_id: int, body: schemas.ProjectPatch, db: Session = De
     started = data.get("started_at") or p.started_at or p.created_at.date()
     ended = data["ended_at"] if "ended_at" in data else p.ended_at
     ended = _settle_dates(status, started, ended)  # validates before anything is changed
-    for key in ("name", "description"):
+    for key in ("name", "description", "service_type", "invoice_number", "contract_value", "first_payment_amount", "second_payment_amount"):
         if data.get(key) is not None:
+            setattr(p, key, data[key])
+    for key in ("first_payment_at", "second_payment_at"):
+        if key in data:  # sent as null to clear the day
             setattr(p, key, data[key])
     p.status, p.started_at, p.ended_at = status, started, ended
     db.commit()

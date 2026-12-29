@@ -1,4 +1,4 @@
-# FastDocs
+# WiWiPhotography
 
 Desktop app for document projects: scan a project's documents, review the extracted details, and
 generate .docx files from templates. Layout and feel follow paperless-ngx, with less on screen.
@@ -13,7 +13,7 @@ frontend/     React UI: Dashboard, Project overview (+ project window), New proj
 electron/     Desktop shell that starts the backend and opens the window
 ```
 
-## First run (Windows, needs Node 20+ and Python 3.10+)
+## First run (Windows, needs Node 22+ and Python 3.10+)
 
 ```
 python -m venv backend\.venv
@@ -99,8 +99,8 @@ database upgrades itself on start.
 
 ## Installing on other computers
 
-`build\build-installer.bat` (on Windows) makes one file, `FastDocs-Setup-<version>.exe`, that installs
-FastDocs on any Windows 10/11 PC with a double-click: no Python, Node or internet needed, no administrator
+`build\build-installer.bat` (on Windows) makes one file, `WiWiPhotography-Setup-<version>.exe`, that installs
+WiWiPhotography on any Windows 10/11 PC with a double-click: no Python, Node or internet needed, no administrator
 password, desktop shortcut included, and uninstalling never deletes the person's projects. See
 `build\BUILDING.md` for how to build and test it, and give your users `docs\INSTALL-GUIDE.docx`
 (English and Vietnamese, one page each).
@@ -108,20 +108,20 @@ password, desktop shortcut included, and uninstalling never deletes the person's
 ### macOS
 
 `python3 build/build_mac.py` (on an Apple Silicon Mac) or the cloud workflow `.github/workflows/build-mac.yml`
-makes `FastDocs-<version>-arm64.dmg` for Apple Silicon Macs with macOS 14 or newer (Intel Macs are not supported:
+makes `WiWiPhotography-<version>-arm64.dmg` for Apple Silicon Macs with macOS 14 or newer (Intel Macs are not supported:
 see `build/BUILDING-MAC.md`). Give your Mac users `docs/INSTALL-GUIDE-MAC.docx`.
 
 ## Good to know
 
-- **Your data** lives in Electron's user-data folder (`%APPDATA%\FastDocs` on Windows): the database, uploaded
+- **Your data** lives in Electron's user-data folder (`%APPDATA%\WiWiPhotography` on Windows): the database, uploaded
   files, templates and downloaded OCR models. `npm run dev` uses the project's `data/` folder instead, so the
   two do not mix. Keep the project itself outside OneDrive: syncing `node_modules` and a live database is slow
   and can corrupt it.
-- **Log file:** `%APPDATA%\FastDocs\logs\backend.log`. If FastDocs cannot start, or its service stops, the
+- **Log file:** `%APPDATA%\WiWiPhotography\logs\backend.log`. If WiWiPhotography cannot start, or its service stops, the
   message shows the end of this log and where to find the rest.
-- **One copy at a time** per data folder: starting FastDocs again just brings the open window forward.
+- **One copy at a time** per data folder: starting WiWiPhotography again just brings the open window forward.
 - **Private to the app:** the local server only answers requests addressed to this computer and refuses
-  data-changing requests that come from any web page other than FastDocs itself, so a website open in your
+  data-changing requests that come from any web page other than WiWiPhotography itself, so a website open in your
   browser cannot reach your documents.
 - **Open original** hands the file to your own program (Word, a PDF viewer).
 
@@ -140,3 +140,21 @@ python -m pytest tests
 3. OCR pipeline and params review/edit screen (done)
 4. Templates and .docx generation (done)
 5. Packaging into an installer (pipeline written; the first build and a test on a clean PC are next)
+
+## Payments, quotations to projects, and backup
+- **Payments:** each project has a contract value and two payments (day and amount). A payment counts as received once
+  its day is entered. Choosing the status "1st payment" or "2nd payment" fills that day with today (editable).
+- **Create project** on a saved quotation starts a project with its name, service type and grand total as contract value.
+- **Export** shows money received in the period and what customers still owe as of today.
+- **Backup** (`backend/app/backup.py`): one `.zip` with the database and all uploaded files. Restoring checks the file
+  first, keeps the replaced data in `before-restore-...` folders inside the data folder (the last two, so they take
+  disk space) and can be undone from the same page. A restore that is cut short is rolled back at the next start.
+- Questions such as "Delete this?" are drawn by the app (`frontend/src/ask.ts`): `window.confirm` can leave text boxes
+  unusable in Electron on Windows.
+
+## Quotations and statistics
+- **Quotations** (`backend/app/quotes.py`, `money.py`, `quote_files.py`): unit price x quantity = total, VAT, grand total and
+  the amount in words, exported as PDF or as Excel with live formulas. The logo is `backend/app/assets/quote-logo.png`;
+  phone, email and website are the `CONTACT` line in `quote_files.py`.
+- **Export** (`backend/app/stats.py`): projects started / ended and 1st / 2nd payments in a month or quarter, as Excel.
+- Data from the time the app was called FastDocs is copied over on the first start (`adoptOldData` in `electron/main.js`).

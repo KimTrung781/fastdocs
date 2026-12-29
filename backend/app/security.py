@@ -46,7 +46,7 @@ class LocalOnly:
         if _hostname(host) not in LOOPBACK:
             problem = (400, "This server only answers requests addressed to the local machine.")
         elif scope["method"] not in SAFE_METHODS and origin is not None and urlsplit(origin).netloc != host:
-            problem = (403, "Requests that change data must come from the FastDocs window itself.")
+            problem = (403, "Requests that change data must come from the WiWiPhotography window itself.")
         if problem:
             return await self._reject(send, *problem)
 

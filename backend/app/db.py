@@ -12,8 +12,10 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 FILES_DIR = DATA_DIR / "files"
 FILES_DIR.mkdir(exist_ok=True)
 
+DB_PATH = DATA_DIR / "fastdocs.db"
+
 engine = create_engine(
-    f"sqlite:///{DATA_DIR / 'fastdocs.db'}",
+    f"sqlite:///{DB_PATH}",
     connect_args={"check_same_thread": False},
 )
 
@@ -74,3 +76,10 @@ def ensure_columns() -> None:
                     if not col.nullable:
                         ddl += " NOT NULL"
                 conn.execute(text(ddl))
+
+
+def prepare_database() -> None:
+    """Make the tables, or bring an older database up to date. The models must have been imported."""
+    Base.metadata.create_all(engine)
+    ensure_columns()
+    migrate_project_data()

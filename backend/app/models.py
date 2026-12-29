@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -22,6 +22,16 @@ class Project(Base):
     # added in step 5 (migrate_project_data fills them in for older projects)
     started_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     ended_at: Mapped[date | None] = mapped_column(Date, nullable=True)  # only set while status is "ended"
+    # added with the WiWiPhotography rename (server_default keeps older databases valid)
+    service_type: Mapped[str] = mapped_column(String(80), default="", server_default="")  # loại dịch vụ
+    invoice_number: Mapped[str] = mapped_column(String(60), default="", server_default="")  # hoá đơn số
+    first_payment_at: Mapped[date | None] = mapped_column(Date, nullable=True)  # day of the 1st payment
+    second_payment_at: Mapped[date | None] = mapped_column(Date, nullable=True)  # day of the 2nd payment
+    # money, in whole đồng; 0 means "not entered"
+    contract_value: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    first_payment_amount: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    second_payment_amount: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    quote_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the quotation it was created from
 
     documents: Mapped[list["Document"]] = relationship(
         back_populates="project", cascade="all, delete-orphan", order_by="Document.slot"
@@ -32,13 +42,13 @@ class Project(Base):
 
 
 class Document(Base):
-    """One of the (up to) 4 main documents of a project."""
+    """One of the (up to) 10 documents of a project."""
 
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
-    slot: Mapped[int]  # 1..4
+    slot: Mapped[int]  # 1..10
     title: Mapped[str] = mapped_column(String(200), default="")
     doc_type: Mapped[str] = mapped_column(String(80), default="")  # free text for now; kinds decided later
     file_path: Mapped[str] = mapped_column(String(500), default="")  # relative to FILES_DIR
@@ -108,3 +118,28 @@ class TemplateField(Base):
     position: Mapped[int] = mapped_column(default=0)
 
     template: Mapped[Template] = relationship(back_populates="fields")
+
+
+class Quote(Base):
+    """A price quotation (báo giá). Totals are always worked out from the lines, never stored."""
+
+    __tablename__ = "quotes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_name: Mapped[str] = mapped_column(String(200), default="")
+    contact: Mapped[str] = mapped_column(String(200), default="")
+    customer_id: Mapped[str] = mapped_column(String(80), default="")
+    quote_number: Mapped[str] = mapped_column(String(60), default="")
+    quote_date: Mapped[date] = mapped_column(Date)
+    valid_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    project_name: Mapped[str] = mapped_column(String(200), default="")
+    # not printed on the sheet: carried over to the project made from this quotation
+    service_type: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    shooting_time: Mapped[str] = mapped_column(String(200), default="")
+    items: Mapped[str] = mapped_column(Text, default="[]")  # JSON list of {description, unit, qty, unit_price}
+    vat_rate: Mapped[float] = mapped_column(Float, default=8)
+    words_language: Mapped[str] = mapped_column(String(5), default="vi")
+    prepared_by: Mapped[str] = mapped_column(String(120), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

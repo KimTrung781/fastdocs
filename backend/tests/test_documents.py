@@ -2,6 +2,7 @@ import io
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ from docx import Document as Docx
 from PIL import Image
 from reportlab.pdfgen import canvas
 
-from app.db import FILES_DIR
+from app import extract, jobs, models
+from app.db import FILES_DIR, SessionLocal
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -40,6 +42,17 @@ def make_text_pdf() -> bytes:
 def make_png() -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (300, 200), "white").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def make_scanned_pdf(pages: int = 2) -> bytes:
+    """Pages without any text, so they go through OCR."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    for _ in range(pages):
+        c.rect(100, 100, 200, 200, fill=1)
+        c.showPage()
+    c.save()
     return buf.getvalue()
 
 
@@ -95,16 +108,25 @@ def test_scanned_pdf_falls_back_to_ocr(client, project, wait_done, stub_ocr):
     assert wait_done(project["id"])[0]["engine"] == "ocr"
 
 
-def test_missing_ocr_packages_fail_with_a_friendly_message(client, project, wait_done):
-    upload(client, project["id"], 1, "scan.png", make_png())  # real engine: packages are not installed here
+def test_missing_ocr_packages_fail_with_a_friendly_message(client, project, wait_done, no_ocr_packages):
+    upload(client, project["id"], 1, "scan.png", make_png())
     doc = wait_done(project["id"])[0]
     assert doc["status"] == "failed" and "OCR packages" in doc["error"]
 
 
 def test_rejects_bad_uploads(client, project):
     assert upload(client, project["id"], 1, "notes.exe", b"x").status_code == 400
-    assert upload(client, project["id"], 5, "a.docx", make_docx()).status_code == 400
+    assert upload(client, project["id"], 11, "a.docx", make_docx()).status_code == 400  # one past the last slot
+    assert upload(client, project["id"], 0, "a.docx", make_docx()).status_code == 400
     assert upload(client, 99999, 1, "a.docx", make_docx()).status_code == 404
+
+
+def test_a_project_holds_up_to_ten_documents(client, project, wait_done):
+    for slot in range(1, 11):
+        assert upload(client, project["id"], slot, f"doc{slot}.docx", make_docx()).status_code == 201, slot
+    docs = wait_done(project["id"])
+    assert [d["slot"] for d in docs] == list(range(1, 11))
+    assert upload(client, project["id"], 11, "extra.docx", make_docx()).status_code == 400
 
 
 # ---------- slots, files, re-scan ----------
@@ -233,6 +255,12 @@ def test_old_database_is_upgraded_in_place(tmp_path):
         prm = c.get("/api/projects/1/params").json()[0]
         assert prm["key"] == "Old key" and prm["edited"] is False and prm["origin"] == "manual" and prm["page"] == 1, prm
         assert c.post("/api/projects/1/params", json={"key": "New", "value": "v"}).status_code == 201
+        # the columns added for WiWiPhotography exist on old projects, empty
+        assert p["service_type"] == "" and p["invoice_number"] == "", p
+        assert p["first_payment_at"] is None and p["second_payment_at"] is None, p
+        patched = c.patch("/api/projects/1", json={"service_type": "Wedding", "invoice_number": "HD-07",
+                                                   "first_payment_at": "2026-11-03"}).json()
+        assert patched["service_type"] == "Wedding" and patched["first_payment_at"] == "2026-11-03", patched
         print("upgraded-ok")
         """
     )
@@ -241,3 +269,128 @@ def test_old_database_is_upgraded_in_place(tmp_path):
         env={**__import__("os").environ, "FASTDOCS_DATA_DIR": str(tmp_path)},
     )
     assert "upgraded-ok" in r.stdout, r.stdout + r.stderr
+
+
+# ---------- changing a document while it is being read ----------
+
+@pytest.fixture
+def paused_ocr(monkeypatch):
+    """An OCR engine that stops in the middle of a scan until the test lets it go on."""
+    from .conftest import StubEngine
+
+    reading, release = threading.Event(), threading.Event()
+
+    class Paused(StubEngine):
+        def read(self, pil):
+            reading.set()
+            release.wait(10)
+            return super().read(pil)
+
+    monkeypatch.setattr(extract, "get_engine", lambda: Paused())
+    yield reading, release
+    release.set()
+
+
+@pytest.mark.parametrize("name,data", [("scan.pdf", make_scanned_pdf()), ("scan.png", make_png())], ids=["pdf", "picture"])
+@pytest.mark.parametrize("action", ["delete", "replace", "delete project"])
+def test_a_document_can_be_changed_while_it_is_being_read(client, wait_done, paused_ocr, name, data, action):
+    """Windows refuses to delete a file that is still open, so reading must not keep it open."""
+    reading, release = paused_ocr
+    pid = client.post("/api/projects", json={"name": "Busy"}).json()["id"]
+    doc = upload(client, pid, 1, name, data).json()
+    assert reading.wait(10)
+    stored = list((FILES_DIR / str(pid)).iterdir())
+
+    if action == "delete":
+        assert client.delete(f"/api/documents/{doc['id']}").status_code == 204
+    elif action == "replace":
+        assert upload(client, pid, 1, name, data).status_code == 201
+    else:
+        assert client.delete(f"/api/projects/{pid}").status_code == 204
+    assert not any(f.exists() for f in stored)  # really gone from the disk, not just forgotten
+
+    release.set()
+    if action == "replace":
+        assert [d["status"] for d in wait_done(pid)] == ["done"]
+    if action != "delete project":
+        assert client.delete(f"/api/projects/{pid}").status_code == 204
+
+
+# ---------- files that cannot be read, or that are unusual ----------
+
+@pytest.mark.parametrize(
+    "name,data",
+    [("empty.pdf", b""), ("broken.pdf", b"%PDF-1.4 nonsense"), ("broken.png", b"not a picture"), ("old.docx", b"\xd0\xcf\x11\xe0")],
+    ids=["empty", "pdf", "picture", "old-word"],
+)
+def test_a_file_that_cannot_be_opened_says_so_in_plain_words(client, project, wait_done, name, data):
+    assert upload(client, project["id"], 1, name, data).status_code == 201
+    doc = wait_done(project["id"])[0]
+    assert doc["status"] == "failed" and doc["error"] == jobs.DAMAGED
+
+
+def test_a_password_protected_pdf_is_named_as_such():
+    class PdfiumError(Exception):
+        pass
+
+    message = jobs.friendly_error(PdfiumError("Failed to load document (PDFium: Incorrect password error)."))
+    assert "password" in message and "PDFium" not in message
+
+
+def test_a_very_long_file_name_keeps_its_ending(client, project, wait_done):
+    name = "Hợp đồng chụp ảnh cưới " * 14 + ".docx"
+    assert upload(client, project["id"], 1, name, make_docx()).status_code == 201
+    doc = wait_done(project["id"])[0]
+    assert doc["status"] == "done" and doc["file_name"].endswith(".docx") and len(doc["file_name"]) <= 150
+
+
+def test_huge_pages_and_pictures_are_read_at_a_smaller_size():
+    a4, a0 = (595, 842), (2384, 3370)  # points
+    assert extract.render_scale(*a4) == extract.PDF_DPI / 72
+    scale = extract.render_scale(*a0)
+    assert scale < extract.PDF_DPI / 72 and a0[0] * a0[1] * scale**2 <= extract.MAX_PIXELS * 1.001
+
+    small = Image.new("L", (400, 300))
+    assert extract.fit_pixels(small) is small
+    wide = extract.fit_pixels(Image.new("1", (12_000, 6_000)))
+    assert wide.width * wide.height <= extract.MAX_PIXELS and abs(wide.width / wide.height - 2) < 0.01
+
+
+def test_a_document_that_keeps_stopping_the_app_is_given_up_after_two_tries(client, project, wait_done, monkeypatch):
+    upload(client, project["id"], 1, "a.docx", make_docx())
+    doc_id = wait_done(project["id"])[0]["id"]
+    started = []
+    monkeypatch.setattr(jobs, "enqueue", started.append)  # the app "closes" before the scan runs
+
+    def left_behind(status, error):
+        with SessionLocal() as db:
+            d = db.get(models.Document, doc_id)
+            d.status, d.error = status, error
+            db.commit()
+
+    def state():
+        d = client.get(f"/api/projects/{project['id']}").json()["documents"][0]
+        return d["status"], d["error"]
+
+    left_behind("queued", "")  # never begun: just waits its turn again
+    jobs.requeue_unfinished()
+    assert started == [doc_id] and state() == ("queued", "")
+
+    left_behind("processing", "")  # the app went away while reading it: one more try
+    jobs.requeue_unfinished()
+    assert started == [doc_id] * 2 and state() == ("queued", jobs.SECOND_TRY)
+
+    left_behind("processing", jobs.SECOND_TRY)  # and again
+    jobs.requeue_unfinished()
+    assert started == [doc_id] * 2 and state() == ("failed", jobs.INTERRUPTED)
+
+
+def test_the_second_try_note_is_gone_once_the_scan_works(client, project, wait_done):
+    upload(client, project["id"], 1, "a.docx", make_docx())
+    doc_id = wait_done(project["id"])[0]["id"]
+    with SessionLocal() as db:
+        db.get(models.Document, doc_id).error = jobs.SECOND_TRY
+        db.commit()
+    jobs.process_document(doc_id)
+    doc = client.get(f"/api/projects/{project['id']}").json()["documents"][0]
+    assert (doc["status"], doc["error"]) == ("done", "")

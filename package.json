@@ -22,10 +22,10 @@
     "electron-builder": "^25.1.8",
     "wait-on": "^8.0.1"
   },
-  "productName": "FastDocs",
+  "productName": "WiWiPhotography",
   "build": {
-    "appId": "com.fastdocs.app",
-    "productName": "FastDocs",
+    "appId": "com.wiwiphotography.app",
+    "productName": "WiWiPhotography",
     "directories": {
       "output": "dist-installer"
     },
@@ -76,12 +76,12 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "FastDocs",
+      "shortcutName": "WiWiPhotography",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
-      "artifactName": "FastDocs-Setup-${version}.exe"
+      "artifactName": "WiWiPhotography-Setup-${version}.exe"
     },
     "npmRebuild": false,
     "mac": {
@@ -99,10 +99,10 @@
       "identity": null,
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "FastDocs-${version}-${arch}.dmg"
+      "artifactName": "WiWiPhotography-${version}-${arch}.dmg"
     },
     "dmg": {
-      "title": "FastDocs ${version}",
+      "title": "WiWiPhotography ${version}",
       "window": {
         "width": 540,
         "height": 380
@@ -121,5 +121,5 @@
       ]
     }
   },
-  "author": "FastDocs"
+  "author": "WiWiPhotography"
 }

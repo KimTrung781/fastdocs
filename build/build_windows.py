@@ -1,4 +1,4 @@
-"""Build the FastDocs installer: FastDocs-Setup-<version>.exe (Windows 10/11, 64-bit only).
+"""Build the WiWiPhotography installer: WiWiPhotography-Setup-<version>.exe (Windows 10/11, 64-bit only).
 
     build\\build-installer.bat                       everything (30 to 60 minutes the first time: mostly downloads)
     python build\\build_windows.py --stage models    just one stage
@@ -91,9 +91,32 @@ def select_stages(only: list[str] | None = None, start: str | None = None, no_co
     return [s for s in stages if not (s == "compile" and no_compile)]
 
 
-def run(cmd, cwd: Path | None = None, env: dict | None = None) -> None:
+def stream(cmd, cwd: Path | None = None, env: dict | None = None) -> tuple[int, str]:
+    """Run a command, passing on each line it prints. Returns its exit code and everything it printed.
+
+    Letting it write to the screen by itself would leave its messages (pip's error, say) out of the build log.
+    """
+    args = [str(c) for c in cmd]
+    if Path(args[0]).stem.lower().startswith("python"):
+        # Through a pipe, Windows Python would write in an old code page and fail on Vietnamese letters. It has to be
+        # told on the command line: the embeddable Python ignores the PYTHON... environment settings.
+        args[1:1] = ["-u", "-X", "utf8"]
     print("  $", " ".join(str(c) for c in cmd), flush=True)
-    subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, check=True)
+    proc = subprocess.Popen(
+        args, cwd=cwd, env={**(env or os.environ), "PYTHONUNBUFFERED": "1"},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+    )
+    seen: list[str] = []
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        seen.append(line)
+    return proc.wait(), "".join(seen)
+
+
+def run(cmd, cwd: Path | None = None, env: dict | None = None) -> None:
+    code, _ = stream(cmd, cwd, env)
+    if code != 0:
+        raise SystemExit(f"The command failed (exit code {code}).")
 
 
 # Known ways the installer step fails on Windows, and what to do about each.
@@ -111,18 +134,8 @@ INSTALLER_HINTS = {
 
 def run_with_hints(cmd, hints: dict[str, str], cwd: Path | None = None, env: dict | None = None) -> None:
     """Like run(), but when the command fails, explain the failures we know how to fix."""
-    print("  $", " ".join(str(c) for c in cmd), flush=True)
-    proc = subprocess.Popen(
-        [str(c) for c in cmd], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace",
-    )
-    seen: list[str] = []
-    for line in proc.stdout:
-        print(line, end="", flush=True)
-        seen.append(line)
-    code = proc.wait()
+    code, text = stream(cmd, cwd, env)
     if code != 0:
-        text = "".join(seen)
         for needle, advice in hints.items():
             if needle in text:
                 print(f"\n>>> {advice}\n", flush=True)
@@ -234,14 +247,14 @@ def stage_python() -> Path:
 
 def stage_packages(py: Path) -> None:
     log("Installing the app's Python packages (this is the big download)")
-    req = HERE / "requirements-bundle.txt"
-    key = f"{PY_VERSION}:{sha256(req)}"
+    req, pins = HERE / "requirements-bundle.txt", HERE / "constraints.txt"
+    key = f"{PY_VERSION}:{sha256(req)}:{sha256(pins)}"
     marker = py / ".fastdocs-packages"
     if stage_done(marker, key):
         print("  already done")
         return
     # --no-cache-dir: pip would otherwise keep a second copy of every download (about 0.4 GB) in its cache
-    pip = [py / "python.exe", "-m", "pip", "install", "--no-warn-script-location", "--prefer-binary", "--no-cache-dir"]
+    pip = [py / "python.exe", "-m", "pip", "install", "--no-warn-script-location", "--prefer-binary", "--no-cache-dir", "-c", pins]
     run([*pip, "-r", req])
     run([*pip, "--no-deps", "vietocr"])  # vietocr pins old versions of other packages: take only itself
     frozen = subprocess.run([str(py / "python.exe"), "-m", "pip", "freeze"], capture_output=True, text=True, check=True).stdout
@@ -390,7 +403,7 @@ def seed_wincodesign(sevenzip: Path, cache_root: Path, fetch=None) -> bool:
 def tidy_output(out: Path) -> int:
     """Keep only the finished installer: drop electron-builder's unpacked copy of the app (about 2 GB). Returns bytes freed."""
     freed = 0
-    for leftover in [p for p in out.iterdir() if not (p.suffix == ".exe" and p.name.startswith("FastDocs-Setup-"))]:
+    for leftover in [p for p in out.iterdir() if not (p.suffix == ".exe" and p.name.startswith("WiWiPhotography-Setup-"))]:
         size = sum(f.stat().st_size for f in leftover.rglob("*") if f.is_file()) if leftover.is_dir() else leftover.stat().st_size
         shutil.rmtree(leftover, ignore_errors=True) if leftover.is_dir() else leftover.unlink(missing_ok=True)
         freed += size
@@ -435,7 +448,7 @@ def stage_installer() -> None:
          f"--config.directories.output={out}", f"--config.electronVersion={electron_version}"],
         INSTALLER_HINTS, cwd=ROOT, env=env,
     )
-    exe = out / f"FastDocs-Setup-{version}.exe"
+    exe = out / f"WiWiPhotography-Setup-{version}.exe"
     if not exe.exists():
         raise SystemExit(f"electron-builder finished but {exe} is missing.")
     print(f"  removed temporary files ({tidy_output(out) / 1024 / 1024:.0f} MB); only the installer is kept")

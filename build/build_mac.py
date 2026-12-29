@@ -1,4 +1,4 @@
-"""Build the FastDocs installer for macOS: FastDocs-<version>-arm64.dmg (Apple Silicon Macs with macOS 14 or newer).
+"""Build the WiWiPhotography installer for macOS: WiWiPhotography-<version>-arm64.dmg (Apple Silicon Macs with macOS 14 or newer).
 
     python3 build/build_mac.py                     everything (30 to 60 minutes the first time: mostly downloading)
     python3 build/build_mac.py --from stage        just the last stages; finished stages are remembered
@@ -34,6 +34,9 @@ import build_windows as common  # noqa: E402  shared helpers: download, run, log
 ROOT = common.ROOT
 PY_MINOR = "3.11"
 PBS = "https://github.com/astral-sh/python-build-standalone/releases"
+# The same Python every time (the one the first working Mac build used). If this file ever disappears, the newest is
+# looked up instead.
+KNOWN_PYTHON = f"{PBS}/download/20261215/cpython-3.11.18+20261215-aarch64-apple-darwin-install_only.tar.gz"
 WORK = Path(os.environ.get("FASTDOCS_WORK") or Path.home() / "fdbuild")
 APP = WORK / "app"
 STAGES = ["frontend", "python", "packages", "trim", "compile", "models", "stage", "installer"]
@@ -61,10 +64,20 @@ def pick_python_asset(links: list[str], minor: str = PY_MINOR, arch: str = "aarc
     return "https://github.com" + max(found)[1]
 
 
+def is_there(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "fastdocs-build"}), timeout=60):
+            return True
+    except OSError:
+        return False
+
+
 def find_python_url() -> str:
-    """Ask GitHub's release pages (not its rate-limited API) for the newest portable Python."""
+    """The known portable Python; failing that, the newest one (from GitHub's release pages, not its rate-limited API)."""
     if os.environ.get("FASTDOCS_PYTHON_URL"):
         return os.environ["FASTDOCS_PYTHON_URL"]
+    if is_there(KNOWN_PYTHON):
+        return KNOWN_PYTHON
     headers = {"User-Agent": "fastdocs-build"}
     with urllib.request.urlopen(urllib.request.Request(f"{PBS}/latest", headers=headers), timeout=60) as r:
         tag = r.geturl().rsplit("/", 1)[-1]
@@ -130,13 +143,13 @@ def stage_python() -> Path:
 
 def stage_packages(py: Path) -> None:
     common.log("Installing the app's Python packages (this is the big download)")
-    req = HERE / "requirements-bundle.txt"
-    key = f"{(py / '.fastdocs-python').read_text(encoding='utf-8').strip()}:{common.sha256(req)}"
+    req, pins = HERE / "requirements-bundle.txt", HERE / "constraints.txt"
+    key = f"{(py / '.fastdocs-python').read_text(encoding='utf-8').strip()}:{common.sha256(req)}:{common.sha256(pins)}"
     marker = py / ".fastdocs-packages"
     if common.stage_done(marker, key):
         print("  already done")
         return
-    pip = [py / "bin" / "python3", "-m", "pip", "install", "--no-cache-dir", "--prefer-binary", "--break-system-packages"]
+    pip = [py / "bin" / "python3", "-m", "pip", "install", "--no-cache-dir", "--prefer-binary", "--break-system-packages", "-c", pins]
     common.run([*pip, "-r", req])
     common.run([*pip, "--no-deps", "vietocr"])  # vietocr pins old versions of other packages: take only itself
     frozen = subprocess.run([str(py / "bin" / "python3"), "-m", "pip", "freeze"], capture_output=True, text=True, check=True).stdout
@@ -225,7 +238,7 @@ def stage_installer() -> None:
          "--config.afterPack=build/mac-adhoc-sign.js"],
         MAC_HINTS, cwd=ROOT, env=env,
     )
-    dmg = out / f"FastDocs-{version}-arm64.dmg"
+    dmg = out / f"WiWiPhotography-{version}-arm64.dmg"
     if not dmg.exists():
         raise SystemExit(f"electron-builder finished but {dmg} is missing.")
     print(f"  removed temporary files ({tidy_output(out) / 1024 / 1024:.0f} MB); only the .dmg is kept")

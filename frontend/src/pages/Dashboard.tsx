@@ -24,7 +24,7 @@ export default function Dashboard() {
 
       {error && (
         <p className="error" role="alert">
-          Couldn't load the dashboard: {error}. Check that the FastDocs service is running.
+          Couldn't load the dashboard: {error}. Check that the WiWiPhotography service is running.
         </p>
       )}
       {!data && !error && <p className="muted">Loading…</p>}
@@ -32,7 +32,7 @@ export default function Dashboard() {
       {data && data.total === 0 && (
         <div className="empty">
           <p>No projects yet.</p>
-          <p className="muted">Create a project, add its documents, and FastDocs will pull the details out for you.</p>
+          <p className="muted">Create a project, add its documents, and WiWiPhotography will pull the details out for you.</p>
           <Link className="btn btn-primary" to="/projects/new">
             Create your first project
           </Link>

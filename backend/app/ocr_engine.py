@@ -72,6 +72,22 @@ def _download(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
+def paddle_safe_path(path: str, cwd: str | None = None, paths=os.path, windows: bool = os.name == "nt") -> str:
+    """PaddlePaddle on Windows cannot open a model if the path has letters outside plain English.
+
+    The installed app lives in the person's own user folder, so for someone called "Phương" every scan
+    would fail. A path relative to the current folder leaves that part out. (On macOS and Linux, and for
+    paths that are already plain, nothing changes.)
+    """
+    if not windows or path.isascii():
+        return path
+    try:
+        relative = paths.relpath(path, cwd or os.getcwd())
+    except ValueError:  # on another drive: there is no relative path
+        return path
+    return relative if relative.isascii() else path
+
+
 def split_wide(img, max_aspect: float = MAX_LINE_ASPECT):
     """Cut a very wide line crop into pieces at the blank gaps between words."""
     import numpy as np
@@ -121,6 +137,9 @@ class VietPaddleOCR:
     @property
     def det(self):
         if self._det is None:
+            # before the import: PaddleX reads this setting when it is first loaded
+            home = os.environ.get("PADDLE_PDX_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".paddlex")
+            os.environ["PADDLE_PDX_CACHE_HOME"] = paddle_safe_path(home)
             try:
                 from paddleocr import TextDetection
             except ModuleNotFoundError as e:
@@ -164,10 +183,11 @@ class VietPaddleOCR:
     # ----- pipeline -----
 
     def detect(self, pil):
+        det = self.det  # first: without the OCR packages this gives the clear "install the OCR packages" message
         import numpy as np
 
         bgr = np.asarray(pil.convert("RGB"))[:, :, ::-1].copy()
-        res = self.det.predict(bgr)[0]
+        res = det.predict(bgr)[0]
         data = res.json.get("res", res.json) if hasattr(res, "json") else res
         polys = data.get("dt_polys", [])
         scores = data.get("dt_scores") or [1.0] * len(polys)

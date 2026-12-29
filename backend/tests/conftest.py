@@ -60,5 +60,12 @@ class StubEngine:
 
 
 @pytest.fixture
+def no_ocr_packages(monkeypatch):
+    """As on a computer where PaddleOCR was never installed (this one may well have it)."""
+    monkeypatch.setitem(sys.modules, "paddleocr", None)  # makes "import paddleocr" fail
+    monkeypatch.setattr(extract, "_engine", None)
+
+
+@pytest.fixture
 def stub_ocr(monkeypatch):
     monkeypatch.setattr(extract, "get_engine", lambda: StubEngine())

@@ -1,4 +1,4 @@
-"""Write the one-page install guides for the people who will use FastDocs: Windows (docs/INSTALL-GUIDE.*) and Mac (docs/INSTALL-GUIDE-MAC.*).
+"""Write the one-page install guides for the people who will use WiWiPhotography: Windows (docs/INSTALL-GUIDE.*) and Mac (docs/INSTALL-GUIDE-MAC.*).
 
     python build/make_install_guide.py
 
@@ -14,10 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def guide(version: str) -> list[dict]:
-    exe = f"FastDocs-Setup-{version}.exe"
+    exe = f"WiWiPhotography-Setup-{version}.exe"
     return [
         {
-            "title": "Installing FastDocs",
+            "title": "Installing WiWiPhotography",
             "need_h": "What you need",
             "need": [
                 "A computer with Windows 10 or Windows 11 (64-bit).",
@@ -31,31 +31,31 @@ def guide(version: str) -> list[dict]:
                 "If Windows shows a blue window saying \"Windows protected your PC\": click \"More info\", then \"Run anyway\". "
                 "This is normal for programs from a small publisher.",
                 "Wait a few minutes while it installs. Do not close the window.",
-                "FastDocs opens by itself. Next time, double-click the FastDocs icon on the Desktop or in the Start menu.",
+                "WiWiPhotography opens by itself. Next time, double-click the WiWiPhotography icon on the Desktop or in the Start menu.",
             ],
             "drive_h": "If you download the installer from Google Drive",
             "drive": [
                 "The file is large (around 1 GB), so the download can take a while.",
                 "Drive may say \"Google Drive can't scan this file for viruses\". Click \"Download anyway\".",
                 "Your browser (Edge or Chrome) may say the file \"isn't commonly downloaded\" or \"can harm your device\". "
-                "Open the browser's list of downloads, find FastDocs-Setup, click the \"...\" menu, then \"Keep\" and \"Keep anyway\" "
-                "(you may need to click \"Show more\" first). Only do this if the link came from the person who gave you FastDocs.",
+                "Open the browser's list of downloads, find WiWiPhotography-Setup, click the \"...\" menu, then \"Keep\" and \"Keep anyway\" "
+                "(you may need to click \"Show more\" first). Only do this if the link came from the person who gave you WiWiPhotography.",
                 "Then continue with step 2 above.",
             ],
             "good_h": "Good to know",
             "good": [
                 "Updating: run the newer installer the same way. Your projects are kept.",
-                "Uninstalling: Settings > Apps > FastDocs > Uninstall. Your projects stay on the computer in the folder "
-                "%APPDATA%\\FastDocs (delete that folder too if you want them gone).",
-                "Moving to another computer: install FastDocs there, then close FastDocs on both computers. Press the Windows key + R, "
-                "type %APPDATA%\\FastDocs and press Enter. Copy everything in that folder to the same place on the other computer. "
-                "This replaces any projects already on the other computer.",
+                "Uninstalling: Settings > Apps > WiWiPhotography > Uninstall. Your projects stay on the computer in the folder "
+                "%APPDATA%\\WiWiPhotography (delete that folder too if you want them gone).",
+                "Back up regularly: in WiWiPhotography open Backup, click \"Back up now\" and save the file on a USB drive or in Google Drive.",
+                "Moving to another computer: make a backup on the old one, install WiWiPhotography on the new one, then open Backup and choose "
+                "\"Restore from a backup file\". This replaces any projects already on the new computer.",
                 "If something goes wrong: take a photo or screenshot of the message and send it together with the file backend.log "
-                "from the folder %APPDATA%\\FastDocs\\logs.",
+                "from the folder %APPDATA%\\WiWiPhotography\\logs.",
             ],
         },
         {
-            "title": "Cài đặt FastDocs",
+            "title": "Cài đặt WiWiPhotography",
             "need_h": "Bạn cần",
             "need": [
                 "Máy tính chạy Windows 10 hoặc Windows 11 (64-bit).",
@@ -69,109 +69,111 @@ def guide(version: str) -> list[dict]:
                 "Nếu Windows hiện cửa sổ màu xanh \"Windows protected your PC\" (Windows đã bảo vệ PC của bạn): bấm \"More info\" "
                 "(Thông tin thêm), rồi bấm \"Run anyway\" (Vẫn chạy). Điều này là bình thường với phần mềm của đơn vị nhỏ.",
                 "Chờ vài phút để cài đặt. Đừng tắt cửa sổ.",
-                "FastDocs tự mở. Lần sau, nhấp đúp biểu tượng FastDocs trên màn hình nền (Desktop) hoặc trong menu Start.",
+                "WiWiPhotography tự mở. Lần sau, nhấp đúp biểu tượng WiWiPhotography trên màn hình nền (Desktop) hoặc trong menu Start.",
             ],
             "drive_h": "Nếu bạn tải bộ cài từ Google Drive",
             "drive": [
                 "Tệp khá lớn (khoảng 1 GB) nên việc tải có thể mất một lúc.",
                 "Drive có thể báo \"Google Drive can't scan this file for viruses\" (không thể quét virus). Bấm \"Download anyway\" (Vẫn tải xuống).",
                 "Trình duyệt (Edge hoặc Chrome) có thể báo tệp \"không phổ biến\" hoặc \"có thể gây hại cho thiết bị\". "
-                "Mở danh sách tải xuống của trình duyệt, tìm FastDocs-Setup, bấm menu \"...\", rồi chọn \"Keep\" (Giữ) và \"Keep anyway\" (Vẫn giữ) "
-                "(có thể phải bấm \"Show more\" trước). Chỉ làm vậy nếu đường dẫn do chính người đưa bạn FastDocs gửi.",
+                "Mở danh sách tải xuống của trình duyệt, tìm WiWiPhotography-Setup, bấm menu \"...\", rồi chọn \"Keep\" (Giữ) và \"Keep anyway\" (Vẫn giữ) "
+                "(có thể phải bấm \"Show more\" trước). Chỉ làm vậy nếu đường dẫn do chính người đưa bạn WiWiPhotography gửi.",
                 "Sau đó làm tiếp từ bước 2 ở trên.",
             ],
             "good_h": "Lưu ý",
             "good": [
                 "Cập nhật: chạy tệp cài đặt phiên bản mới giống như trên. Các dự án của bạn được giữ nguyên.",
-                "Gỡ cài đặt: Settings (Cài đặt) > Apps (Ứng dụng) > FastDocs > Uninstall (Gỡ cài đặt). Các dự án vẫn còn trên máy, trong thư mục "
-                "%APPDATA%\\FastDocs (xóa thư mục này nếu muốn xóa hẳn).",
-                "Chuyển sang máy khác: cài FastDocs trên máy mới, rồi tắt FastDocs trên cả hai máy. Nhấn phím Windows + R, gõ %APPDATA%\\FastDocs "
-                "rồi nhấn Enter. Chép toàn bộ nội dung thư mục đó sang đúng vị trí đó trên máy kia. "
-                "Việc này sẽ thay thế các dự án đang có trên máy kia.",
-                "Khi gặp sự cố: chụp ảnh hoặc chụp màn hình thông báo và gửi kèm tệp backend.log trong thư mục %APPDATA%\\FastDocs\\logs.",
+                "Gỡ cài đặt: Settings (Cài đặt) > Apps (Ứng dụng) > WiWiPhotography > Uninstall (Gỡ cài đặt). Các dự án vẫn còn trên máy, trong thư mục "
+                "%APPDATA%\\WiWiPhotography (xóa thư mục này nếu muốn xóa hẳn).",
+                "Sao lưu thường xuyên: trong WiWiPhotography mở mục Backup, bấm \"Back up now\" và lưu tệp vào USB hoặc Google Drive.",
+                "Chuyển sang máy khác: sao lưu trên máy cũ, cài WiWiPhotography trên máy mới, rồi mở mục Backup và chọn "
+                "\"Restore from a backup file\". Việc này sẽ thay thế các dự án đang có trên máy mới.",
+                "Khi gặp sự cố: chụp ảnh hoặc chụp màn hình thông báo và gửi kèm tệp backend.log trong thư mục %APPDATA%\\WiWiPhotography\\logs.",
             ],
         },
     ]
 
 
 def mac_guide(version: str) -> list[dict]:
-    dmg = f"FastDocs-{version}-arm64.dmg"
+    dmg = f"WiWiPhotography-{version}-arm64.dmg"
     return [
         {
-            "title": "Installing FastDocs on a Mac",
+            "title": "Installing WiWiPhotography on a Mac",
             "need_h": "What you need",
             "need": [
                 "A Mac with an Apple chip (M1, M2, M3, M4 or newer). To check: Apple menu > About This Mac, and look for \"Chip: Apple M...\". "
                 "Older Macs with an Intel processor are not supported.",
                 "macOS 14 (Sonoma) or newer. At least 5 GB of free space, and 8 GB of memory is recommended.",
-                "No internet connection and no administrator password are needed to use FastDocs (the password is only asked once, in step 4).",
+                "No internet connection and no administrator password are needed to use WiWiPhotography (the password is only asked once, in step 4).",
             ],
             "steps_h": "How to install (5 steps)",
             "steps": [
                 f"Copy the file {dmg} to the Mac (USB stick, shared folder or download link).",
-                "Double-click the file. A window opens with the FastDocs icon and an Applications folder.",
-                "Drag the FastDocs icon onto the Applications folder. Then close the window.",
-                "Open the Applications folder and double-click FastDocs. macOS will say it cannot verify the app. This is normal. "
+                "Double-click the file. A window opens with the WiWiPhotography icon and an Applications folder.",
+                "Drag the WiWiPhotography icon onto the Applications folder. Then close the window.",
+                "Open the Applications folder and double-click WiWiPhotography. macOS will say it cannot verify the app. This is normal. "
                 "Click \"Done\" (not \"Move to Trash\"), then open Apple menu > System Settings > Privacy & Security, scroll down to the line "
-                "saying FastDocs was blocked, click \"Open Anyway\" and enter your Mac password. "
-                "(On macOS 14 you can instead hold Control, click FastDocs, choose Open, then Open.) You only do this once.",
-                "FastDocs opens. Next time, open it from Launchpad or the Applications folder.",
+                "saying WiWiPhotography was blocked, click \"Open Anyway\" and enter your Mac password. "
+                "(On macOS 14 you can instead hold Control, click WiWiPhotography, choose Open, then Open.) You only do this once.",
+                "WiWiPhotography opens. Next time, open it from Launchpad or the Applications folder.",
             ],
             "drive_h": "If you download the installer from Google Drive",
             "drive": [
                 "The file is large (around 1 GB), so the download can take a while.",
                 "Drive may say \"Google Drive can't scan this file for viruses\". Click \"Download anyway\".",
-                "Your browser may ask whether to keep the file. Choose Keep, but only if the link came from the person who gave you FastDocs.",
+                "Your browser may ask whether to keep the file. Choose Keep, but only if the link came from the person who gave you WiWiPhotography.",
                 "Then continue with step 2 above.",
             ],
             "good_h": "Good to know",
             "good": [
-                "If macOS says FastDocs is \"damaged and can't be opened\", do not delete it: ask the person who gave you FastDocs for help.",
-                "Updating: open the newer installer and drag FastDocs onto Applications again, choosing Replace. Your projects are kept.",
-                "Uninstalling: drag FastDocs from Applications to the Trash. Your projects stay on the Mac in the folder "
-                "~/Library/Application Support/FastDocs (in Finder: Go > Go to Folder, paste that path).",
-                "Moving to another Mac: install FastDocs there, quit FastDocs on both Macs, and copy everything in that folder to the same place on the other Mac. "
-                "This replaces any projects already on the other Mac.",
+                "If macOS says WiWiPhotography is \"damaged and can't be opened\", do not delete it: ask the person who gave you WiWiPhotography for help.",
+                "Updating: open the newer installer and drag WiWiPhotography onto Applications again, choosing Replace. Your projects are kept.",
+                "Uninstalling: drag WiWiPhotography from Applications to the Trash. Your projects stay on the Mac in the folder "
+                "~/Library/Application Support/WiWiPhotography (in Finder: Go > Go to Folder, paste that path).",
+                "Back up regularly: in WiWiPhotography open Backup, click \"Back up now\" and save the file on a USB drive or in Google Drive.",
+                "Moving to another computer: make a backup on the old one, install WiWiPhotography on the new one, then open Backup and choose "
+                "\"Restore from a backup file\". This replaces any projects already on the new computer. It works between Windows and Mac.",
                 "If something goes wrong: take a screenshot of the message and send it together with the file backend.log from the folder "
-                "~/Library/Logs/FastDocs.",
+                "~/Library/Logs/WiWiPhotography.",
             ],
         },
         {
-            "title": "Cài đặt FastDocs trên máy Mac",
+            "title": "Cài đặt WiWiPhotography trên máy Mac",
             "need_h": "Bạn cần",
             "need": [
                 "Máy Mac dùng chip Apple (M1, M2, M3, M4 hoặc mới hơn). Cách kiểm tra: menu Apple > Giới thiệu về máy Mac (About This Mac), xem dòng \"Chip: Apple M...\". "
                 "Máy Mac đời cũ dùng bộ xử lý Intel không được hỗ trợ.",
                 "macOS 14 (Sonoma) trở lên. Ổ đĩa còn trống ít nhất 5 GB; nên có RAM 8 GB.",
-                "Không cần Internet để dùng FastDocs, và chỉ cần nhập mật khẩu máy một lần ở bước 4.",
+                "Không cần Internet để dùng WiWiPhotography, và chỉ cần nhập mật khẩu máy một lần ở bước 4.",
             ],
             "steps_h": "Cách cài đặt (5 bước)",
             "steps": [
                 f"Chép tệp {dmg} vào máy Mac (bằng USB, thư mục chia sẻ hoặc đường dẫn tải về).",
-                "Nhấp đúp vào tệp đó. Một cửa sổ mở ra với biểu tượng FastDocs và thư mục Applications.",
-                "Kéo biểu tượng FastDocs thả vào thư mục Applications. Sau đó đóng cửa sổ.",
-                "Mở thư mục Applications và nhấp đúp FastDocs. macOS sẽ báo không thể xác minh ứng dụng. Điều này là bình thường. "
+                "Nhấp đúp vào tệp đó. Một cửa sổ mở ra với biểu tượng WiWiPhotography và thư mục Applications.",
+                "Kéo biểu tượng WiWiPhotography thả vào thư mục Applications. Sau đó đóng cửa sổ.",
+                "Mở thư mục Applications và nhấp đúp WiWiPhotography. macOS sẽ báo không thể xác minh ứng dụng. Điều này là bình thường. "
                 "Bấm \"Done\" (Xong), không bấm \"Move to Trash\". Sau đó mở menu Apple > System Settings (Cài đặt hệ thống) > Privacy & Security "
-                "(Quyền riêng tư & Bảo mật), cuộn xuống dòng báo FastDocs bị chặn, bấm \"Open Anyway\" (Vẫn mở) và nhập mật khẩu máy. "
-                "(Trên macOS 14 có thể giữ phím Control, bấm vào FastDocs, chọn Open, rồi Open.) Chỉ cần làm một lần.",
-                "FastDocs tự mở. Lần sau, mở từ Launchpad hoặc thư mục Applications.",
+                "(Quyền riêng tư & Bảo mật), cuộn xuống dòng báo WiWiPhotography bị chặn, bấm \"Open Anyway\" (Vẫn mở) và nhập mật khẩu máy. "
+                "(Trên macOS 14 có thể giữ phím Control, bấm vào WiWiPhotography, chọn Open, rồi Open.) Chỉ cần làm một lần.",
+                "WiWiPhotography tự mở. Lần sau, mở từ Launchpad hoặc thư mục Applications.",
             ],
             "drive_h": "Nếu bạn tải bộ cài từ Google Drive",
             "drive": [
                 "Tệp khá lớn (khoảng 1 GB) nên việc tải có thể mất một lúc.",
                 "Drive có thể báo \"Google Drive can't scan this file for viruses\" (không thể quét virus). Bấm \"Download anyway\" (Vẫn tải xuống).",
-                "Trình duyệt có thể hỏi có giữ tệp không. Chọn Keep (Giữ), nhưng chỉ khi đường dẫn do chính người đưa bạn FastDocs gửi.",
+                "Trình duyệt có thể hỏi có giữ tệp không. Chọn Keep (Giữ), nhưng chỉ khi đường dẫn do chính người đưa bạn WiWiPhotography gửi.",
                 "Sau đó làm tiếp từ bước 2 ở trên.",
             ],
             "good_h": "Lưu ý",
             "good": [
-                "Nếu macOS báo FastDocs \"bị hỏng và không thể mở\", đừng xóa: hãy hỏi người đã đưa FastDocs cho bạn.",
-                "Cập nhật: mở bộ cài phiên bản mới và kéo FastDocs vào Applications lần nữa, chọn Replace (Thay thế). Các dự án của bạn được giữ nguyên.",
-                "Gỡ cài đặt: kéo FastDocs từ Applications vào Thùng rác (Trash). Các dự án vẫn còn trên máy, trong thư mục "
-                "~/Library/Application Support/FastDocs (trong Finder: Go > Go to Folder, dán đường dẫn đó).",
-                "Chuyển sang máy Mac khác: cài FastDocs trên máy mới, thoát FastDocs trên cả hai máy, rồi chép toàn bộ nội dung thư mục đó sang đúng vị trí đó trên máy kia. "
-                "Việc này sẽ thay thế các dự án đang có trên máy kia.",
-                "Khi gặp sự cố: chụp màn hình thông báo và gửi kèm tệp backend.log trong thư mục ~/Library/Logs/FastDocs.",
+                "Nếu macOS báo WiWiPhotography \"bị hỏng và không thể mở\", đừng xóa: hãy hỏi người đã đưa WiWiPhotography cho bạn.",
+                "Cập nhật: mở bộ cài phiên bản mới và kéo WiWiPhotography vào Applications lần nữa, chọn Replace (Thay thế). Các dự án của bạn được giữ nguyên.",
+                "Gỡ cài đặt: kéo WiWiPhotography từ Applications vào Thùng rác (Trash). Các dự án vẫn còn trên máy, trong thư mục "
+                "~/Library/Application Support/WiWiPhotography (trong Finder: Go > Go to Folder, dán đường dẫn đó).",
+                "Sao lưu thường xuyên: trong WiWiPhotography mở mục Backup, bấm \"Back up now\" và lưu tệp vào USB hoặc Google Drive.",
+                "Chuyển sang máy khác: sao lưu trên máy cũ, cài WiWiPhotography trên máy mới, rồi mở mục Backup và chọn "
+                "\"Restore from a backup file\". Việc này sẽ thay thế các dự án đang có trên máy mới. Dùng được giữa Windows và Mac.",
+                "Khi gặp sự cố: chụp màn hình thông báo và gửi kèm tệp backend.log trong thư mục ~/Library/Logs/WiWiPhotography.",
             ],
         },
     ]

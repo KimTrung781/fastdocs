@@ -1,10 +1,12 @@
 import { X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { STATUSES, STATUS_LABEL, fmtDate, todayIso } from "../types";
+import { STATUSES, STATUS_LABEL, amountOf, amountText, asAmount, fmtDate, fmtVnd, todayIso } from "../types";
 import type { Project, Status, Tab } from "../types";
 import DocumentsTab from "./DocumentsTab";
 import ParametersTab from "./ParametersTab";
+import ServiceTypeField from "./ServiceTypeField";
+import { ask, asking } from "../ask";
 
 interface Props {
   id: number;
@@ -12,6 +14,14 @@ interface Props {
   onClose: () => void;
   onChanged: () => void;
 }
+
+// each payment: its day, its amount, and the status that means it has been made
+const PAYMENTS = [
+  { day: "first_payment_at", amount: "first_payment_amount", status: "first_payment_done", label: "1st payment" },
+  { day: "second_payment_at", amount: "second_payment_amount", status: "second_payment_done", label: "2nd payment" },
+] as const;
+
+const NOT_FILLED = { first_payment_at: false, second_payment_at: false };
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "details", label: "Details" },
@@ -28,7 +38,16 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
     status: "started" as Status,
     started_at: "",
     ended_at: "",
+    service_type: "",
+    invoice_number: "",
+    first_payment_at: "",
+    second_payment_at: "",
+    contract_value: "",
+    first_payment_amount: "",
+    second_payment_amount: "",
   });
+  // payment days the dialog filled in with today, and that have not been saved or touched since
+  const [autoFilled, setAutoFilled] = useState(NOT_FILLED);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -44,6 +63,13 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
           status: p.status,
           started_at: p.started_at,
           ended_at: p.ended_at ?? "",
+          service_type: p.service_type,
+          invoice_number: p.invoice_number,
+          first_payment_at: p.first_payment_at ?? "",
+          second_payment_at: p.second_payment_at ?? "",
+          contract_value: amountText(p.contract_value),
+          first_payment_amount: amountText(p.first_payment_amount),
+          second_payment_amount: amountText(p.second_payment_amount),
         });
       })
       .catch((e: Error) => setError(e.message));
@@ -70,12 +96,6 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanning]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const docsKey = project ? project.documents.map((d) => `${d.id}:${d.status}`).join(",") : "";
   const dirty =
     project !== null &&
@@ -83,11 +103,49 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
       form.description !== project.description ||
       form.status !== project.status ||
       form.started_at !== project.started_at ||
-      form.ended_at !== (project.ended_at ?? ""));
+      form.ended_at !== (project.ended_at ?? "") ||
+      form.service_type !== project.service_type ||
+      form.invoice_number !== project.invoice_number ||
+      form.first_payment_at !== (project.first_payment_at ?? "") ||
+      form.second_payment_at !== (project.second_payment_at ?? "") ||
+      amountOf(form.contract_value) !== project.contract_value ||
+      amountOf(form.first_payment_amount) !== project.first_payment_amount ||
+      amountOf(form.second_payment_amount) !== project.second_payment_amount);
+
+  // Closing the window must not silently throw away what was just typed.
+  const requestClose = useCallback(async () => {
+    if (dirty && !(await ask("Close without saving your changes?", "Close without saving"))) return;
+    onClose();
+  }, [dirty, onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || asking()) return;
+      e.preventDefault(); // or the same key press would also dismiss the question it opens
+      void requestClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [requestClose]);
 
   // The end date exists only while a project is ended: filled with today on ending, cleared otherwise.
+  // Moving on to "1st payment" or "2nd payment" fills that payment's day with today. It can be changed, and it
+  // is taken out again if the status is put back before saving.
   function changeStatus(status: Status) {
-    setForm((f) => ({ ...f, status, ended_at: status === "ended" ? f.ended_at || todayIso() : "" }));
+    const next = { ...form, status, ended_at: status === "ended" ? form.ended_at || todayIso() : "" };
+    const filled = { ...autoFilled };
+    const rank = STATUSES.indexOf(status);
+    for (const payment of PAYMENTS) {
+      if (filled[payment.day] && rank < STATUSES.indexOf(payment.status)) {
+        next[payment.day] = "";
+        filled[payment.day] = false;
+      } else if (status === payment.status && !next[payment.day] && project && rank > STATUSES.indexOf(project.status)) {
+        next[payment.day] = todayIso();
+        filled[payment.day] = true;
+      }
+    }
+    setForm(next);
+    setAutoFilled(filled);
   }
 
   async function save() {
@@ -104,9 +162,24 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
         status: form.status,
         started_at: form.started_at || undefined,
         ended_at: form.status === "ended" ? form.ended_at || null : null,
+        service_type: form.service_type,
+        invoice_number: form.invoice_number,
+        first_payment_at: form.first_payment_at || null,
+        second_payment_at: form.second_payment_at || null,
+        contract_value: amountOf(form.contract_value),
+        first_payment_amount: amountOf(form.first_payment_amount),
+        second_payment_amount: amountOf(form.second_payment_amount),
       });
       setProject(updated);
-      setForm((f) => ({ ...f, started_at: updated.started_at, ended_at: updated.ended_at ?? "" }));
+      setAutoFilled(NOT_FILLED);
+      setForm((f) => ({
+        ...f,
+        name: updated.name,
+        started_at: updated.started_at,
+        ended_at: updated.ended_at ?? "",
+        service_type: updated.service_type, // the server trims these
+        invoice_number: updated.invoice_number,
+      }));
       onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -116,7 +189,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
   }
 
   async function remove() {
-    if (!project || !window.confirm(`Delete "${project.name}" and its documents? This can't be undone.`)) return;
+    if (!project || !(await ask(`Delete "${project.name}" and its documents? This can't be undone.`, "Delete project"))) return;
     setBusy(true);
     try {
       await api.deleteProject(id);
@@ -128,17 +201,28 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
     }
   }
 
+  const value = amountOf(form.contract_value);
+  // a payment counts as received once its day is entered
+  const received = PAYMENTS.reduce((sum, p) => sum + (form[p.day] ? amountOf(form[p.amount]) : 0), 0);
+
   const docsChanged = () => {
     reload();
     onChanged();
   };
 
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="backdrop"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // keeps the focus on the question, if one is asked
+        void requestClose();
+      }}
+    >
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
         <div className="dialog-head">
           <h2 id="dlg-title">{project ? project.name : "Project"}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={requestClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -173,7 +257,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                 <section className="fields fields-3">
                   <label className="wide">
                     Name
-                    <input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                    <input autoFocus maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                   </label>
                   <label>
                     Status
@@ -203,6 +287,73 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                       onChange={(e) => setForm({ ...form, ended_at: e.target.value })}
                     />
                   </label>
+                  <ServiceTypeField value={form.service_type} onChange={(v) => setForm({ ...form, service_type: v })} />
+                </section>
+
+                <section className="payments" aria-label="Payment">
+                  <h3>Payment</h3>
+                  <div className="fields fields-2">
+                    <label>
+                      Contract value (VND)
+                      <input
+                        inputMode="numeric"
+                        value={form.contract_value}
+                        onChange={(e) => setForm({ ...form, contract_value: asAmount(e.target.value) })}
+                      />
+                    </label>
+                    <label>
+                      Invoice number
+                      <input
+                        maxLength={60}
+                        value={form.invoice_number}
+                        onChange={(e) => setForm({ ...form, invoice_number: e.target.value })}
+                      />
+                    </label>
+                    {PAYMENTS.map((payment) => (
+                      <Fragment key={payment.day}>
+                        <div className="field">
+                          <label>
+                            {payment.label} date
+                            <input
+                              type="date"
+                              value={form[payment.day]}
+                              onChange={(e) => {
+                                setForm({ ...form, [payment.day]: e.target.value });
+                                setAutoFilled({ ...autoFilled, [payment.day]: false });
+                              }}
+                            />
+                          </label>
+                          {autoFilled[payment.day] && <small className="muted">Filled in with today. Change it if needed.</small>}
+                        </div>
+                        <div className="field">
+                          <label>
+                            {payment.label} amount (VND)
+                            <input
+                              inputMode="numeric"
+                              value={form[payment.amount]}
+                              onChange={(e) => setForm({ ...form, [payment.amount]: asAmount(e.target.value) })}
+                            />
+                          </label>
+                          {amountOf(form[payment.amount]) > 0 && !form[payment.day] && (
+                            <small className="warn">Counted as received once its date is entered.</small>
+                          )}
+                        </div>
+                      </Fragment>
+                    ))}
+                  </div>
+                  <p className="money-line" data-testid="money-line">
+                    {value === 0 && received === 0 && (
+                      <span className="muted">Enter the contract value to see what is still owed.</span>
+                    )}
+                    {received > 0 && <span>Received {fmtVnd(received)}</span>}
+                    {value > 0 && received <= value && <strong>Still owed {fmtVnd(value - received)}</strong>}
+                    {value > 0 && received > value && (
+                      <span className="warn">That is {fmtVnd(received - value)} more than the contract value.</span>
+                    )}
+                  </p>
+                </section>
+
+                <section className="fields">
                   <label className="wide">
                     Description
                     <textarea

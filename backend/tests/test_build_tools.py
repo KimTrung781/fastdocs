@@ -174,12 +174,12 @@ def test_the_disk_check_explains_the_ways_around_it(bw, tmp_path, monkeypatch):
 
 def test_only_the_finished_installer_is_kept(bw, tmp_path):
     out = tmp_path / "out"
-    touch(out / "FastDocs-Setup-0.1.0.exe", 50)
+    touch(out / "WiWiPhotography-Setup-0.1.0.exe", 50)
     touch(out / "win-unpacked" / "resources" / "python" / "python.exe", 1000)
     touch(out / "builder-effective-config.yaml", 20)
     freed = bw.tidy_output(out)
     assert freed == 1020
-    assert [p.name for p in out.iterdir()] == ["FastDocs-Setup-0.1.0.exe"]
+    assert [p.name for p in out.iterdir()] == ["WiWiPhotography-Setup-0.1.0.exe"]
 
 
 def test_clean_cache_deletes_only_download_caches(bw, tmp_path, monkeypatch):
@@ -204,7 +204,7 @@ def test_cloud_build_workflow_runs_the_same_script_and_keeps_the_installer():
     steps = job["steps"]
     assert any(s.get("run") == "python build/build_windows.py" for s in steps)
     upload = next(s for s in steps if "upload-artifact" in s.get("uses", ""))
-    assert upload["with"]["path"].endswith("FastDocs-Setup-*.exe") and upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["path"].endswith("WiWiPhotography-Setup-*.exe") and upload["with"]["if-no-files-found"] == "error"
     assert len(job["env"]["FASTDOCS_WORK"]) <= 20  # the short-path rule applies in the cloud too
     log = next(s for s in steps if s.get("name", "").startswith("Keep the build log"))
     assert log["if"] == "always()" and log["with"]["path"].endswith("build.log")
@@ -237,7 +237,7 @@ def test_staging_copies_the_app_and_leaves_python_and_models_alone(tmp_path, bw)
               "frontend/src/App.tsx", "build/icon.png", "build/icon.ico", "build/make_icon.py"]:
         touch(root / f)
     (root / "package.json").write_text(json.dumps({
-        "name": "fastdocs", "version": "1.2.3", "productName": "FastDocs", "main": "electron/main.js", "author": "FastDocs",
+        "name": "fastdocs", "version": "1.2.3", "productName": "WiWiPhotography", "main": "electron/main.js", "author": "WiWiPhotography",
         "scripts": {"dev": "concurrently ..."}, "devDependencies": {"concurrently": "^9", "wait-on": "^8", "electron": "^33"},
         "build": {"appId": "x"}}), encoding="utf-8")
     touch(app / "python" / "python.exe", 7)
@@ -261,7 +261,7 @@ def test_staging_copies_the_app_and_leaves_python_and_models_alone(tmp_path, bw)
 # ---------- moving to another computer ----------
 
 def test_copying_the_data_folder_to_another_computer_brings_everything(tmp_path):
-    """The install guide promises this: copy the data folder, and every project, file and template comes along."""
+    """Copying the data folder by hand (for a computer where the app can't be opened) brings everything along."""
     import io
     import shutil
     import subprocess
@@ -326,14 +326,15 @@ def test_install_guide_names_the_current_installer_in_both_languages(tmp_path):
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     sections = mk.guide(version)
     md = mk.to_markdown(sections)
-    assert f"FastDocs-Setup-{version}.exe" in md and "Windows protected your PC" in md
-    assert "Cài đặt FastDocs" in md and "Nhấp đúp" in md
+    assert f"WiWiPhotography-Setup-{version}.exe" in md and "Windows protected your PC" in md
+    assert "Cài đặt WiWiPhotography" in md and "Nhấp đúp" in md
     out = tmp_path / "guide.docx"
     mk.to_docx(sections, out)
     text = "\n".join(p.text for p in Document(str(out)).paragraphs)
-    assert f"FastDocs-Setup-{version}.exe" in text and "Cài đặt FastDocs" in text
-    assert text.count("Double-click") >= 1 and "%APPDATA%\\FastDocs" in text
+    assert f"WiWiPhotography-Setup-{version}.exe" in text and "Cài đặt WiWiPhotography" in text
+    assert text.count("Double-click") >= 1 and "%APPDATA%\\WiWiPhotography" in text
     assert [len(s["steps"]) for s in sections] == [5, 5]  # "5 steps" in the headings must stay true
+    assert "Back up now" in md and "Restore from a backup file" in md and "Sao lưu" in md
     assert "Google Drive" in md and "Download anyway" in md and "Keep anyway" in md and "Vẫn tải xuống" in md  # the warnings people will meet
 
 
@@ -352,7 +353,7 @@ def test_tee_writes_to_the_screen_and_the_log_and_survives_an_old_console(bw, tm
     import io
 
     log = io.StringIO()
-    screen = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")  # cannot show Vietnamese letters
+    screen = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict", newline="\n")  # cannot show Vietnamese letters
     tee = bw.Tee(screen, log)
     tee.write("Số hợp đồng ok\n")  # must not raise
     tee.flush()
@@ -360,14 +361,21 @@ def test_tee_writes_to_the_screen_and_the_log_and_survives_an_old_console(bw, tm
     assert screen.buffer.getvalue().decode("ascii") == "S? h?p ??ng ok\n"  # the screen shows a readable fallback
 
 
+def test_what_a_command_prints_is_kept_even_with_vietnamese_letters(bw, capsys):
+    import sys
+
+    # -I ignores the PYTHON... settings, as the embeddable Python does
+    code, text = bw.stream([sys.executable, "-I", "-c", "import sys; print('Phương đã cài'); print('lỗi ở đây', file=sys.stderr)"],
+                           env={"PATH": "", "LANG": "C", "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")})
+    assert code == 0 and "Phương đã cài" in text and "lỗi ở đây" in text
+    assert "Phương đã cài" in capsys.readouterr().out
+
+
 def run_build(bw, monkeypatch, tmp_path, fail_in=None, capsys=None):
     """Run main() with every stage replaced by a recorder (optionally one that fails)."""
     import sys
 
-    work = Path("/tmp/fdw-log") if os.name != "nt" else Path(r"C:\fdw-log")
-    import shutil as sh
-
-    sh.rmtree(work, ignore_errors=True)
+    work = tmp_path / "work"  # its own: on Windows an earlier test's open log file could not be deleted
     monkeypatch.setattr(bw, "WORK", work)
     monkeypatch.setattr(bw, "APP", work / "app")
     monkeypatch.setattr(bw, "preflight", lambda args: work.mkdir(parents=True, exist_ok=True))

@@ -1,13 +1,13 @@
-# Building the FastDocs installer
+# Building the WiWiPhotography installer
 
-The result is **one file**, `FastDocs-Setup-<version>.exe`. A person double-clicks it on any Windows 10/11
-(64-bit) PC and FastDocs installs and opens. No Python, Node, internet connection or administrator
+The result is **one file**, `WiWiPhotography-Setup-<version>.exe`. A person double-clicks it on any Windows 10/11
+(64-bit) PC and WiWiPhotography installs and opens. No Python, Node, internet connection or administrator
 password is needed on that PC: the installer carries its own Python, OCR packages and OCR models.
 
 ## What you need on the PC that builds it
 
 - Windows 10/11, 64-bit (the build bundles Windows programs, so it cannot be built on Mac or Linux)
-- Node.js 20 or newer, and any Python 3.9 or newer (Python only runs the build script)
+- Node.js 22 or newer, and any Python 3.9 or newer (Python only runs the build script)
 - The Microsoft Visual C++ Redistributable 2015-2022 x64 (almost every PC has it; the build tells you if not)
 - About 7 GB of free disk space on the build drive at the peak (my estimate, not a measurement; see
   "Not enough disk space?" below) and an internet connection (roughly 2 GB is downloaded the first time)
@@ -25,7 +25,7 @@ plain message if something is wrong. The installer appears in **C:\fdbuild\out**
 |---|---|
 | frontend | builds the web pages |
 | python | downloads Python 3.11 (embeddable) and sets it up |
-| packages | installs the backend, PaddleOCR, VietOCR and torch into it (exact versions saved to `build\requirements-bundle.lock.txt`) |
+| packages | installs the backend, PaddleOCR, VietOCR and torch into it, in the versions listed in `build\constraints.txt` (what was installed is saved to `build\requirements-bundle.lock.txt`) |
 | runtime | copies Microsoft's C++ runtime next to Python so the app works on PCs without it |
 | trim | removes files that are never used (C++ headers and the like) |
 | compile | pre-compiles Python files so the first scan starts faster |
@@ -42,12 +42,12 @@ The best place is **Windows Sandbox** (Windows 10/11 Pro: Turn Windows features 
 a throw-away Windows that starts fresh every time. Otherwise use a spare PC.
 
 1. Copy the installer in and double-click it. There should be **no password prompt**.
-2. It should install in a few minutes and open FastDocs. A desktop shortcut and a Start menu entry should exist.
-3. **Turn the network off** (in Sandbox: disable networking in its configuration), then in FastDocs:
+2. It should install in a few minutes and open WiWiPhotography. A desktop shortcut and a Start menu entry should exist.
+3. **Turn the network off** (in Sandbox: disable networking in its configuration), then in WiWiPhotography:
    create a project, add a Word file, a PDF and a photo of a Vietnamese document. Wait for them to read.
 4. Make a template from the Word file and create a document from it.
-5. Close FastDocs, open it again from the shortcut: your project should still be there.
-6. Uninstall it (Settings > Apps). The project folder `%APPDATA%\FastDocs` should remain.
+5. Close WiWiPhotography, open it again from the shortcut: your project should still be there.
+6. Uninstall it (Settings > Apps). The project folder `%APPDATA%\WiWiPhotography` should remain.
 7. Install it again: the project should reappear.
 
 ## New versions
@@ -68,7 +68,9 @@ is kept; the Python folder (about 2 GB) stays so that the next build is quick. O
 2. **Build in the cloud.** `.github\workflows\build-windows.yml` builds the installer on GitHub's own
    computers (free for public repositories; a private one uses part of the free monthly minutes). Put the
    project on GitHub, open Actions > *Build Windows installer* > *Run workflow*, and download the result
-   after about an hour. Nothing is built on your PC. (I could not test this workflow myself.)
+   after about an hour. Nothing is built on your PC. After building, it also installs the app on that computer
+   and tries it (`build\smoke_test_windows.py`): look for PASS/FAIL lines in the step *Try the installer on this
+   Windows computer*. (That step was rehearsed with a Windows imitation on Linux, not yet on GitHub.)
 3. **Use another drive.** Set `FASTDOCS_WORK` to a SHORT folder on a drive with room, for example
    `set FASTDOCS_WORK=E:\fdb`, then run the build in the same window. An external SSD is fine; a slow USB
    stick or hard disk will take much longer.
@@ -110,7 +112,7 @@ in the project folder first) runs the last two stages only. `--from models` star
   Installing takes a few minutes because there are tens of thousands of small files.
 - **Old processors.** PaddleOCR needs a processor with AVX (nearly every PC made since 2013). On one
   without it, Word files and PDFs with text still work, but the first time a scan or photo is read the OCR
-  engine crashes and FastDocs stops with a message that explains why. (Running the OCR in its own process
+  engine crashes and WiWiPhotography stops with a message that explains why. (Running the OCR in its own process
   would let the rest of the app carry on; that is a possible later improvement.)
-- **Where things live** on the installed PC: the program in `%LOCALAPPDATA%\Programs\FastDocs`, the
-  person's data in `%APPDATA%\FastDocs`, the log in `%APPDATA%\FastDocs\logs\backend.log`.
+- **Where things live** on the installed PC: the program in `%LOCALAPPDATA%\Programs\WiWiPhotography`, the
+  person's data in `%APPDATA%\WiWiPhotography`, the log in `%APPDATA%\WiWiPhotography\logs\backend.log`.
