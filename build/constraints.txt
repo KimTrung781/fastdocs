@@ -1,4 +1,4 @@
-# The exact library versions the installer is built with (tried together on 2026-12-27).
+# The exact library versions the installer is built with (tried together on 2026-12-29).
 # Without this, each build would take whatever is newest that day, and a new release of any one of them could
 # break the build or the OCR. To move to newer versions: delete the lines you want to update (or this whole
 # list), build, try the app, then copy the new versions from build/requirements-bundle*.lock.txt.
@@ -56,6 +56,7 @@ paddleocr==3.7.0
 paddlepaddle==3.2.0
 paddlex==3.7.2
 pandas==3.1.2
+pi-heif==1.4.0
 pillow==13.0.0
 prettytable==3.19.0
 propcache==0.5.4

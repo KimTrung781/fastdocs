@@ -26,20 +26,23 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import jobs
-from .db import DATA_DIR, DB_PATH, FILES_DIR, engine, prepare_database
+from . import jobs, rescue
+from .db import DATA_DIR, DB_PATH, FILES_DIR, copy_database, engine, prepare_database
 
 log = logging.getLogger("fastdocs.backup")
 router = APIRouter(prefix="/api")
 
 APP = "WiWiPhotography"
-FORMAT = 1  # raise it only when an older app could no longer restore the file
+# Raise this when an older app would misread the file: it then says "update the app first". Earlier formats stay readable.
+# 2 (version 0.2): the places of template fields are counted differently, see template_upgrade.py
+FORMAT = 2
 DB_NAME = "fastdocs.db"
 MANIFEST = "manifest.json"
 WORK_DIR = DATA_DIR / "backup-work"  # backups being downloaded and uploads being checked; emptied at start
 SAFETY_PREFIX = "before-restore-"
 KEEP_SAFETY = 2
 JOURNAL = DATA_DIR / "restore-in-progress.json"
+LAST_BACKUP = DATA_DIR / "last-backup.json"  # when a backup was last saved (for the reminder)
 COUNTED = ("projects", "documents", "templates", "quotes")
 # these are compressed already: storing them as they are is much faster and hardly any bigger
 ALREADY_COMPRESSED = {".pdf", ".docx", ".png", ".jpg", ".jpeg", ".webp", ".zip"}
@@ -56,12 +59,6 @@ def _one_at_a_time():
         yield
     finally:
         _busy.release()
-
-
-def _copy_db(source: Path, target: Path) -> None:
-    """A consistent copy of a database, also safe while it is in use."""
-    with closing(sqlite3.connect(source, timeout=15)) as a, closing(sqlite3.connect(target, timeout=15)) as b:
-        a.backup(b)
 
 
 def _counts(db_path: Path) -> dict:
@@ -84,6 +81,13 @@ def _need_space(bytes_needed: int) -> None:
         raise HTTPException(507, f"Not enough free disk space: about {bytes_needed // (1024 * 1024) + 50} MB is needed.")
 
 
+def last_backup_at() -> str | None:
+    try:
+        return str(json.loads(LAST_BACKUP.read_text(encoding="utf-8"))["saved_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def _safety_folders() -> list[Path]:
     """Data set aside by earlier restores, newest first."""
     return sorted((p for p in DATA_DIR.glob(f"{SAFETY_PREFIX}*") if (p / DB_NAME).is_file()), reverse=True)
@@ -99,7 +103,7 @@ def write_backup() -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     _need_space(2 * _data_size())  # the zip here, and the copy the person saves
     snapshot = folder / "snapshot.db"
-    _copy_db(DB_PATH, snapshot)
+    copy_database(DB_PATH, snapshot)
     name = f"{APP}-backup-{datetime.now():%Y-%m-%d_%H%M%S}.zip"
     part = folder / f"{name}.part"
     manifest = {"app": APP, "format": FORMAT, "created_at": _now(), **_counts(snapshot)}
@@ -128,7 +132,7 @@ def info():
         except (OSError, ValueError, KeyError):
             saved_at = None
         previous = {"saved_at": saved_at, **_counts(folder / DB_NAME)}
-    return {**_counts(DB_PATH), "size": _data_size(), "previous": previous}
+    return {**_counts(DB_PATH), "size": _data_size(), "previous": previous, "last_backup_at": last_backup_at()}
 
 
 @router.post("/backup")
@@ -144,6 +148,13 @@ def download_backup(name: str):
     if not re.fullmatch(rf"{APP}-backup-[0-9_-]+\.zip", name) or not path.is_file():
         raise HTTPException(404, "That backup is no longer here. Make a new one.")
     return FileResponse(path, media_type="application/zip", filename=name)
+
+
+@router.post("/backup/saved")
+def backup_saved():
+    """The page reports that the file has really been saved, so that the reminder can count from now."""
+    LAST_BACKUP.write_text(json.dumps({"saved_at": _now()}), encoding="utf-8")
+    return {"last_backup_at": last_backup_at()}
 
 
 # ---------- restoring ----------
@@ -188,7 +199,7 @@ def unpack(archive: Path, staging: Path) -> dict:
             manifest = json.loads(z.read(entries[MANIFEST]))
             if not isinstance(manifest, dict) or manifest.get("app") != APP:
                 raise HTTPException(400, NOT_A_BACKUP)
-            if manifest.get("format") != FORMAT:
+            if manifest.get("format") not in range(1, FORMAT + 1):
                 raise HTTPException(400, "This backup was made by a newer version of WiWiPhotography. Update the app first.")
             if not all(_safe_entry(name) for name in entries) or DB_NAME not in entries:
                 raise HTTPException(400, NOT_A_BACKUP)
@@ -225,7 +236,9 @@ def _roll_back(safety: Path) -> None:
     if (safety / "files").is_dir():
         shutil.rmtree(FILES_DIR, ignore_errors=True)  # at most a half-restored copy: the backup file still has it
         _move(safety / "files", FILES_DIR)
-    _copy_db(safety / DB_NAME, DB_PATH)
+    if DB_PATH.exists() and not rescue.healthy(DB_PATH):
+        rescue.set_aside()  # it cannot be written into
+    copy_database(safety / DB_NAME, DB_PATH)
     shutil.rmtree(safety, ignore_errors=True)
 
 
@@ -237,7 +250,7 @@ def swap_in(staging: Path) -> None:
     safety = DATA_DIR / f"{SAFETY_PREFIX}{datetime.now():%Y%m%d-%H%M%S-%f}"
     safety.mkdir()
     try:
-        _copy_db(DB_PATH, safety / DB_NAME)
+        copy_database(DB_PATH, safety / DB_NAME)
         (safety / MANIFEST).write_text(json.dumps({"created_at": _now()}), encoding="utf-8")
         JOURNAL.write_text(json.dumps({"safety": safety.name}), encoding="utf-8")
     except Exception:
@@ -246,7 +259,7 @@ def swap_in(staging: Path) -> None:
     try:
         _move(FILES_DIR, safety / "files")
         _move(staging / "files", FILES_DIR)
-        _copy_db(staging / DB_NAME, DB_PATH)
+        copy_database(staging / DB_NAME, DB_PATH)
         prepare_database()  # a backup from an earlier version gets the newer columns
     except Exception as e:
         log.exception("Restore failed, rolling back")
@@ -270,8 +283,8 @@ def recover() -> None:
     if JOURNAL.exists():
         try:
             safety = DATA_DIR / Path(json.loads(JOURNAL.read_text(encoding="utf-8"))["safety"]).name
-        except (ValueError, KeyError):
-            safety = None
+        except (ValueError, KeyError, TypeError):  # garbled by the power cut: it was about the newest one
+            safety = next(iter(_safety_folders()), None)
         if safety and safety.name.startswith(SAFETY_PREFIX) and (safety / DB_NAME).is_file():
             log.warning("A restore was interrupted: putting the earlier data back")
             _roll_back(safety)

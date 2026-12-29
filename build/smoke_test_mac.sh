@@ -45,6 +45,8 @@ cp -R "$RES/models" "$WORKDIR/models"
 # PYTHONDONTWRITEBYTECODE=1 is what the real app sets: Python must not write cache files into the signed app
 PYTHONDONTWRITEBYTECODE=1 "$RES/python/bin/python3" -X utf8 build/prefetch_models.py "$WORKDIR/models" --offline
 check $? "OCR reads a Vietnamese test image from the bundled Python and models, with the network blocked"
+PYTHONDONTWRITEBYTECODE=1 "$RES/python/bin/python3" -c 'import pi_heif; print("libheif", pi_heif.libheif_version())'
+check $? "iPhone photos (.heic) can be opened"
 signature_still_valid "the signature is still valid after the bundled Python ran"
 
 DATA="$WORKDIR/userdata"
@@ -80,6 +82,9 @@ if [ -n "$url" ]; then
   [ -f "$DATA/paddlex/.copied-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" ]
   check $? "the OCR models were copied to the person's own folder on first start"
   signature_still_valid "running the app did not break its signature"
+  # as "Force Quit" does: without giving the app time to tidy up
+  kill -9 "$APP_PID" 2>/dev/null; sleep 3
+  ! curl -s -m 2 "${url}api/health" > /dev/null; check $? "nothing stays behind when the app is killed"
 else
   echo "---- what the app printed:"; tail -20 "$WORKDIR/app.out"
 fi

@@ -200,6 +200,18 @@ def test_mac_install_guide_covers_the_gatekeeper_step_in_both_languages(tmp_path
     assert "Open Anyway" in "\n".join(p.text for p in Document(str(out)).paragraphs)
 
 
+def test_the_steps_start_at_one_in_both_languages(tmp_path):
+    """The text below them says "continue with step 2"."""
+    from docx import Document
+
+    mk = load("make_install_guide")
+    for sections in (mk.guide("1.2.3"), mk.mac_guide("1.2.3")):
+        mk.to_docx(sections, tmp_path / "g.docx")
+        steps = [p for p in Document(str(tmp_path / "g.docx")).paragraphs if p.text[:2] in {f"{n}." for n in range(1, 10)}]
+        assert [p.text[:2] for p in steps] == ["1.", "2.", "3.", "4.", "5."] * 2
+        assert not any(p.style.name == "List Number" for p in Document(str(tmp_path / "g.docx")).paragraphs)
+
+
 # ---------- trying the finished app on a real Mac (cloud build) ----------
 
 def test_the_window_address_is_found_only_once_the_app_has_loaded():

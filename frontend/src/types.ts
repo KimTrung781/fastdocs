@@ -37,6 +37,8 @@ export interface DashboardData {
   counts: Record<Status, number>;
   total: number;
   recent: Project[];
+  last_backup_at: string | null;
+  rescued: { copy_of: string | null } | null; // the data file was damaged; the time of the copy that took its place
 }
 
 export const STATUSES: Status[] = ["started", "first_payment_done", "second_payment_done", "service_done", "ended"];
@@ -91,11 +93,16 @@ export interface Param {
   edited: boolean;
 }
 
-export const ACCEPT = ".pdf,.docx,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp";
+export const ACCEPT = ".pdf,.docx,.png,.jpg,.jpeg,.heic,.heif,.bmp,.tif,.tiff,.webp";
 export const LOW_CONFIDENCE = 0.85;
 
-export const hasAllowedExtension = (name: string) =>
-  ACCEPT.split(",").some((ext) => name.toLowerCase().endsWith(ext));
+/** Why a file cannot be used, or "" when it can. */
+export const refusal = (name: string) => {
+  if (ACCEPT.split(",").some((ext) => name.toLowerCase().endsWith(ext))) return "";
+  if (/\.(doc|rtf|odt)$/i.test(name))
+    return `"${name}" is an older kind of Word file. Open it in Word, choose Save As, pick Word document (.docx), and use that one.`;
+  return `"${name}" is not a supported file. Use PDF, Word (.docx) or a picture.`;
+};
 
 // ---- templates (step 4) ----
 
@@ -157,6 +164,7 @@ export interface Stats {
     total: number;
     without_value: number;
     amount_without_date: number;
+    still_to_come: number; // payments dated after today
     projects: { id: number; name: string; service_type: string; contract_value: number; received: number; still_owed: number }[];
   };
   started_by_status: Record<Status, number>;
@@ -211,9 +219,12 @@ export interface QuoteSummary {
 
 export const fmtVnd = (n: number) => `${n.toLocaleString("en-US")} VND`;
 
-/** Money boxes keep the typed text: digits only, shown with thousands separators. */
-export const asAmount = (text: string, maxDigits = 12) =>
-  text
+/**
+ * Money boxes keep the typed text: digits only, shown with thousands separators. A pasted amount can end in cents
+ * ("5,000,000.00" from a spreadsheet), which must not become two more digits. Three digits at the end are thousands.
+ */
+export const asAmount = (text: string, pasted = false, maxDigits = 12) =>
+  (pasted ? text.replace(/[.,]\d{1,2}(?=\D*$)/, "") : text)
     .replace(/\D/g, "")
     .replace(/^0+(?=\d)/, "")
     .slice(0, maxDigits)
@@ -238,6 +249,7 @@ export interface Counts {
 
 export interface BackupInfo extends Counts {
   size: number; // bytes
+  last_backup_at: string | null;
   previous: (Counts & { saved_at: string | null }) | null; // what the last restore replaced
 }
 

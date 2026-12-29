@@ -3,18 +3,22 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import DateField from "../components/DateField";
+import FileDrop from "../components/FileDrop";
 import ServiceTypeField from "../components/ServiceTypeField";
-import { ACCEPT, DOC_SLOTS, hasAllowedExtension, todayIso } from "../types";
+import { wrongDay } from "../dates";
+import { useAskBeforeClosing, useAskBeforeLeaving, useStillHere } from "../hooks";
+import { ACCEPT, DOC_SLOTS, refusal, todayIso } from "../types";
 
 interface PickerProps {
   slot: number;
   file: File | null;
   disabled: boolean;
-  onChange: (file: File | null) => void;
-  onReject: (message: string) => void;
+  onPick: (files: File[]) => void;
+  onRemove: () => void;
 }
 
-function SlotPicker({ slot, file, disabled, onChange, onReject }: PickerProps) {
+function SlotPicker({ slot, file, disabled, onPick, onRemove }: PickerProps) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <li>
@@ -22,10 +26,10 @@ function SlotPicker({ slot, file, disabled, onChange, onReject }: PickerProps) {
       <span className={file ? "slot-file" : "muted"}>{file ? file.name : "Optional"}</span>
       <span className="slot-actions">
         <button type="button" className="btn btn-quiet" disabled={disabled} onClick={() => ref.current?.click()}>
-          {file ? "Change" : "Choose file"}
+          {file ? "Change" : "Choose files"}
         </button>
         {file && !disabled && (
-          <button type="button" className="icon-btn" aria-label={`Remove file from document ${slot}`} onClick={() => onChange(null)}>
+          <button type="button" className="icon-btn" aria-label={`Remove file from document ${slot}`} onClick={onRemove}>
             <X size={16} />
           </button>
         )}
@@ -33,14 +37,12 @@ function SlotPicker({ slot, file, disabled, onChange, onReject }: PickerProps) {
           ref={ref}
           type="file"
           hidden
+          multiple
           accept={ACCEPT}
           onChange={(e) => {
-            const picked = e.target.files?.[0];
-            if (picked) {
-              if (hasAllowedExtension(picked.name)) onChange(picked);
-              else onReject(`"${picked.name}" is not a supported file. Use PDF, Word (.docx) or an image.`);
-            }
+            const picked = Array.from(e.target.files ?? []);
             e.target.value = "";
+            if (picked.length > 0) onPick(picked);
           }}
         />
       </span>
@@ -60,11 +62,37 @@ export default function NewProject() {
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const stillHere = useStillHere();
+  const started = name.trim() !== "" || description.trim() !== "" || files.some(Boolean);
+  useAskBeforeLeaving(started && createdId === null && !busy, "Leave without creating this project?");
+  useAskBeforeClosing(busy); // another page can be opened meanwhile, but closing the window would stop the uploads
+
+  /** The first picked file goes to place `at` (instead of the file that is there), the others to the empty places. */
+  function place(picked: File[], at: number) {
+    const problems = picked.map((f) => refusal(f.name)).filter(Boolean);
+    const next = [...files];
+    let free = at;
+    for (const file of picked.filter((f) => !refusal(f.name))) {
+      if (free === -1) {
+        problems.push(`A project holds ${DOC_SLOTS} documents, so there was no room for "${file.name}".`);
+        continue;
+      }
+      next[free] = file;
+      free = next.indexOf(null);
+    }
+    setFiles(next);
+    setError(problems.join("\n"));
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
       setError("Give the project a name to continue.");
+      return;
+    }
+    const wrong = wrongDay({ "Day started": startedAt });
+    if (wrong) {
+      setError(wrong);
       return;
     }
     setBusy(true);
@@ -85,7 +113,7 @@ export default function NewProject() {
           throw new Error(`${file.name} could not be uploaded: ${(err as Error).message}`);
         }
       }
-      navigate(`/projects?open=${id}&tab=${files.some(Boolean) ? "documents" : "details"}`);
+      if (stillHere.current) navigate(`/projects?open=${id}&tab=${files.some(Boolean) ? "documents" : "details"}`);
     } catch (err) {
       setError((err as Error).message);
       setProgress("");
@@ -108,12 +136,7 @@ export default function NewProject() {
           <ServiceTypeField disabled={createdId !== null} value={serviceType} onChange={setServiceType} />
           <label>
             Day started
-            <input
-              type="date"
-              disabled={createdId !== null}
-              value={startedAt}
-              onChange={(e) => setStartedAt(e.target.value)}
-            />
+            <DateField disabled={createdId !== null} value={startedAt} onChange={setStartedAt} />
           </label>
           <label className="wide">
             Description
@@ -128,32 +151,34 @@ export default function NewProject() {
 
         <section>
           <h2>Documents</h2>
-          <ul className="slots slots-pick">
-            {files.slice(0, files.findLastIndex(Boolean) + 2).map((file, i) => (
-              <SlotPicker
-                key={i}
-                slot={i + 1}
-                file={file}
-                disabled={busy}
-                onChange={(f) => setFiles((cur) => cur.map((x, j) => (j === i ? f : x)))}
-                onReject={setError}
-              />
-            ))}
-          </ul>
-          <p className="muted small">
-            Up to {DOC_SLOTS} documents: PDF, Word (.docx) or images. WiWiPhotography reads each document and fills in the labelled details for you to
-            review.
-          </p>
+          <FileDrop disabled={busy} onFiles={(dropped) => place(dropped, files.indexOf(null))}>
+            <ul className="slots slots-pick">
+              {files.slice(0, files.findLastIndex(Boolean) + 2).map((file, i) => (
+                <SlotPicker
+                  key={i}
+                  slot={i + 1}
+                  file={file}
+                  disabled={busy}
+                  onPick={(picked) => place(picked, i)}
+                  onRemove={() => setFiles((cur) => cur.map((x, j) => (j === i ? null : x)))}
+                />
+              ))}
+            </ul>
+            <p className="muted small">
+              Up to {DOC_SLOTS} documents: PDF, Word (.docx) or pictures. Choose several at once, or drop them here. WiWiPhotography reads each
+              document and fills in the labelled details for you to review.
+            </p>
+          </FileDrop>
         </section>
 
         {error && (
-          <p className="error" role="alert">
+          <p className="error lines" role="alert">
             {error}{" "}
             {createdId !== null && (
               <>
                 The project was created.{" "}
                 <Link to={`/projects?open=${createdId}&tab=documents`}>Open it to add the document there</Link>, or
-                fix the file and press Create again.
+                fix the file and press "Try again".
               </>
             )}
           </p>

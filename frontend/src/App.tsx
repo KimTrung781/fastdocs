@@ -1,5 +1,7 @@
 import { DatabaseBackup, FileDown, FilePlus2, FileStack, FolderOpen, LayoutDashboard, Receipt } from "lucide-react";
-import { HashRouter, NavLink, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import Problem from "./components/Problem";
+import SavedBar from "./components/SavedBar";
 import Backup from "./pages/Backup";
 import Dashboard from "./pages/Dashboard";
 import Export from "./pages/Export";
@@ -21,11 +23,33 @@ const NAV = [
   { to: "/backup", label: "Backup", icon: DatabaseBackup, end: true },
 ];
 
+function Pages() {
+  const { pathname } = useLocation();
+  return (
+    <Problem at={pathname}>
+      <Routes>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/projects" element={<Projects />} />
+        <Route path="/projects/new" element={<NewProject />} />
+        <Route path="/templates" element={<Templates />} />
+        <Route path="/templates/new" element={<NewTemplate />} />
+        <Route path="/templates/:id" element={<TemplateEditor />} />
+        <Route path="/quotes" element={<Quotes />} />
+        <Route path="/quotes/:id" element={<QuoteEditor />} />
+        <Route path="/export" element={<Export />} />
+        <Route path="/backup" element={<Backup />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Problem>
+  );
+}
+
 export default function App() {
   return (
     <HashRouter>
       <div className="shell">
         <header className="topbar">WiWiPhotography</header>
+        <SavedBar />
         <div className="body">
           <nav className="sidebar" aria-label="Main">
             {NAV.map(({ to, label, icon: Icon, end }) => (
@@ -40,20 +64,10 @@ export default function App() {
                 <span>{label}</span>
               </NavLink>
             ))}
+            <span className="version">Version {__APP_VERSION__}</span>
           </nav>
           <main className="main">
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/projects" element={<Projects />} />
-              <Route path="/projects/new" element={<NewProject />} />
-              <Route path="/templates" element={<Templates />} />
-              <Route path="/templates/new" element={<NewTemplate />} />
-              <Route path="/templates/:id" element={<TemplateEditor />} />
-              <Route path="/quotes" element={<Quotes />} />
-              <Route path="/quotes/:id" element={<QuoteEditor />} />
-              <Route path="/export" element={<Export />} />
-              <Route path="/backup" element={<Backup />} />
-            </Routes>
+            <Pages />
           </main>
         </div>
       </div>

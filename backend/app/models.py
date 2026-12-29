@@ -98,6 +98,8 @@ class Template(Base):
     source_name: Mapped[str] = mapped_column(String(300), default="")
     source_kind: Mapped[str] = mapped_column(String(20), default="docx")  # "docx" | "pdf" | "image"
     file_path: Mapped[str] = mapped_column(String(500), default="")  # the stored .docx, relative to FILES_DIR
+    # which version's way of counting paragraphs and letters the fields use (see template_upgrade.py)
+    counted_as: Mapped[int] = mapped_column(Integer, default=2, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

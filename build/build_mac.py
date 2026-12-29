@@ -93,7 +93,7 @@ def preflight(args) -> None:
                          "signature can only be made by macOS. No Mac? Use the cloud build: .github/workflows/build-mac.yml")
     for tool in ("node", "npm", "npx") + (() if args.allow_non_mac else ("codesign", "hdiutil")):
         if not shutil.which(tool):
-            hint = "Install Node.js 20 or newer from https://nodejs.org" if tool.startswith(("n",)) else "Run: xcode-select --install"
+            hint = "Install Node.js 22 or newer from https://nodejs.org" if tool.startswith(("n",)) else "Run: xcode-select --install"
             raise SystemExit(f"'{tool}' was not found. {hint}")
     WORK.mkdir(parents=True, exist_ok=True)
     free_gb = shutil.disk_usage(WORK).free / 1024**3

@@ -62,18 +62,23 @@ images to `backend/tools/spike_out/`.
 
 ## Using the app (steps 1 to 3)
 
-- **New project:** name it and add up to 4 documents (PDF, Word .docx, or photos/scans). Each document is
-  read in the background: Word files and PDFs with embedded text are read directly, scans and photos go
-  through OCR (PaddleOCR finds the lines, VietOCR reads them). The first scan downloads the OCR models.
-- **Project overview:** projects are listed by *Day started*, newest first (projects started on the same day
-  appear in the order they were created). Click a project to open its window: *Details* (name, status, description),
-  *Documents* (title, type, open original, scan again, replace, remove, show extracted text) and
-  *Parameters*.
-- **Stages and dates:** a project moves through *Started, First payment done, Second payment done,
-  Service done, Ended*. *Day started* defaults to today and can be changed. *Day ended* is blank until the
+- **New project:** name it and add up to 10 documents (PDF, Word .docx, or photos/scans, also .heic from an iPhone and
+  .tif files with several pages). Choose several at once or drop them on the page. Each document is
+  read in the background: Word files and PDFs with embedded text (what was typed into a PDF form included) are read
+  directly, scans and photos go through OCR (PaddleOCR finds the lines, VietOCR reads them). When run from this
+  repository, the first scan downloads the OCR models; the installed app has them inside.
+- **Project overview:** projects are listed by service type, or by *Day started*, newest first. Click a project to open
+  its window: *Details* (name, status, dates, payments, description), *Documents* (title, type, open original, scan
+  again, replace, remove, show extracted text) and *Parameters*.
+- **Stages and dates:** a project moves through *Started, 1st payment, 2nd payment, Service done, Ended*.
+  *Day started* defaults to today and can be changed. *Day ended* is blank until the
   project is Ended (it then fills in today and can be edited) and is cleared if you move the project back.
   Projects from older versions are upgraded automatically: not started and in progress become Started, done
   becomes Ended, and the start day is the day the project was created.
+- **Days** are typed as 31/12/2026 (also 31/12/26 or 31122026), whatever language the computer is set to, or picked
+  from a calendar.
+- **Search** in the project list looks at the name, service type, invoice number and description, with or without
+  Vietnamese accents ("dam cuoi" finds "Đám cưới").
 - **Parameters:** every line written like `Label: value` becomes an editable parameter. Values the scanner
   was unsure about are marked *Check*. Edits save when you leave the field. *Scan again* never overwrites
   what you edited, renamed or added yourself. You can also add parameters by hand.
@@ -86,13 +91,17 @@ A template is a sample document with named fields. Fill the fields to get a new 
   A PDF or photo is read and rebuilt as a plain Word document, so fonts and layout will differ.
 - **Fields:** lines like `Label: value` and two-column table rows become fields automatically. To add
   your own, select text in the document and name it. Using the same name again adds one more place to that
-  field, and "everywhere this exact text appears" fills every occurrence at once. Rename or delete fields
+  field, and "everywhere this exact text appears" fills every occurrence at once (whole words only: "An" is not
+  found inside "Anh"; for a dotted line it is off at first). Rename or delete fields
   in the side panel. The original document is never modified.
 - **Create a document:** type values, or pick a project to fill in every field whose name matches one of
-  its parameters. Fields left empty are left blank (you are warned first), never filled with the sample's
-  text. The result downloads as a .docx.
-- **Limits:** text inside hyperlinks, content controls, text boxes, headers and footers cannot be turned
-  into a field yet.
+  its parameters. Picking another project takes out what came from the first one. Fields left empty are left
+  blank (you are warned first), never filled with the sample's text. The result downloads as a .docx.
+- **How Word files are read** (`backend/app/word.py`): merged cells once, text in links, content controls and tracked
+  insertions included. Filled-in text is made ordinary: a link to the old e-mail address or a date that Word keeps
+  up to date is removed. Templates made by version 0.1 are brought up to date at the first start
+  (`template_upgrade.py`).
+- **Limits:** text in text boxes, headers and footers cannot be turned into a field yet.
 
 If you pulled new code: run `pip install -r backend\requirements.txt` again if it changed. Your existing
 database upgrades itself on start.
@@ -103,7 +112,7 @@ database upgrades itself on start.
 WiWiPhotography on any Windows 10/11 PC with a double-click: no Python, Node or internet needed, no administrator
 password, desktop shortcut included, and uninstalling never deletes the person's projects. See
 `build\BUILDING.md` for how to build and test it, and give your users `docs\INSTALL-GUIDE.docx`
-(English and Vietnamese, one page each).
+(English and Vietnamese, two pages each).
 
 ### macOS
 
@@ -123,7 +132,23 @@ see `build/BUILDING-MAC.md`). Give your Mac users `docs/INSTALL-GUIDE-MAC.docx`.
 - **Private to the app:** the local server only answers requests addressed to this computer and refuses
   data-changing requests that come from any web page other than WiWiPhotography itself, so a website open in your
   browser cannot reach your documents.
-- **Open original** hands the file to your own program (Word, a PDF viewer).
+- **Open original** hands a read-only copy of the file to your own program (Word, a PDF viewer). To change a document,
+  save your version somewhere and use *Replace file*.
+- **Saving a file** (quotation, statistics, Word document, backup): a bar at the top shows how far it is, then where the
+  file is, with *Open* and *Show in folder*, or that it failed (a full USB drive, a file that is open in Excel). A file
+  that was written only half is removed.
+- **Nothing is lost silently:** closing the window or opening another page with something unsaved asks first, and so does
+  closing while a file is still being saved.
+- **The mouse** (`frontend/src/mouse.ts`): someone who double-clicks everything does not delete two items or close the
+  window that was just opened, a button that moves while it is pressed still gets its click, and the "back" button that
+  some mice have does nothing.
+- **Reminder:** the dashboard says so when no backup was saved for 30 days.
+- **A damaged database** (a power cut, a failing disk) does not keep the app from starting: it is set aside as
+  `fastdocs-damaged-….db`, the newest good copy from `daily-copies` takes its place, and the dashboard says so
+  (`backend/app/rescue.py`). A copy is made every ten minutes while something changes; the last seven days are kept.
+- **Offline:** the app never goes online. (The browser inside Electron would fetch a spelling dictionary from Google;
+  `electron/main.js` does not let it.)
+- **If the app is killed** (Task Manager, Force Quit, a crash) its backend stops with it (`backend/app/lifeline.py`).
 
 ## Tests
 
@@ -136,25 +161,28 @@ python -m pytest tests
 ## Roadmap
 
 1. Skeleton: shell, sidebar, dashboard, projects (done)
-2. Document upload (4 slots), project window with documents (done)
+2. Document upload, project window with documents (done)
 3. OCR pipeline and params review/edit screen (done)
 4. Templates and .docx generation (done)
-5. Packaging into an installer (pipeline written; the first build and a test on a clean PC are next)
+5. Packaging into an installer for Windows and Mac (done; built in the cloud, see `docs/GITHUB-CLOUD-BUILD.md`)
 
 ## Payments, quotations to projects, and backup
 - **Payments:** each project has a contract value and two payments (day and amount). A payment counts as received once
-  its day is entered. Choosing the status "1st payment" or "2nd payment" fills that day with today (editable).
+  its day is entered and has come. Choosing the status "1st payment" or "2nd payment" fills that day with today
+  (editable).
 - **Create project** on a saved quotation starts a project with its name, service type and grand total as contract value.
 - **Export** shows money received in the period and what customers still owe as of today.
 - **Backup** (`backend/app/backup.py`): one `.zip` with the database and all uploaded files. Restoring checks the file
   first, keeps the replaced data in `before-restore-...` folders inside the data folder (the last two, so they take
   disk space) and can be undone from the same page. A restore that is cut short is rolled back at the next start.
+  Backups from an older version can be restored in a newer one; the other way round the app asks to be updated first.
 - Questions such as "Delete this?" are drawn by the app (`frontend/src/ask.ts`): `window.confirm` can leave text boxes
   unusable in Electron on Windows.
 
 ## Quotations and statistics
 - **Quotations** (`backend/app/quotes.py`, `money.py`, `quote_files.py`): unit price x quantity = total, VAT, grand total and
   the amount in words, exported as PDF or as Excel with live formulas. The logo is `backend/app/assets/quote-logo.png`;
-  phone, email and website are the `CONTACT` line in `quote_files.py`.
+  phone, email and website are the `CONTACT` line in `quote_files.py`. The list can be searched by number, customer or
+  project.
 - **Export** (`backend/app/stats.py`): projects started / ended and 1st / 2nd payments in a month or quarter, as Excel.
 - Data from the time the app was called FastDocs is copied over on the first start (`adoptOldData` in `electron/main.js`).

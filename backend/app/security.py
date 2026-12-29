@@ -59,8 +59,13 @@ class LocalOnly:
                     (b"x-frame-options", b"DENY"),
                     (b"referrer-policy", b"no-referrer"),
                 ]
-                if not is_api:  # the app's own pages; uploaded files are served from /api untouched
+                if is_api:
+                    # Never from the browser's memory: the number of a deleted document can be given to a new one, and
+                    # "Open original" would then show the old file.
+                    extra.append((b"cache-control", b"no-store"))
+                else:  # the app's own pages (uploaded files are served from /api untouched)
                     extra.append((b"content-security-policy", CSP.encode()))
+                    extra.append((b"cache-control", b"no-cache"))  # ask again, so an updated app never shows old pages
                 message = {**message, "headers": [*message.get("headers", []), *extra]}
             await send(message)
 

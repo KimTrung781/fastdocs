@@ -3,10 +3,14 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { STATUSES, STATUS_LABEL, amountOf, amountText, asAmount, fmtDate, fmtVnd, todayIso } from "../types";
 import type { Project, Status, Tab } from "../types";
+import DateField from "./DateField";
 import DocumentsTab from "./DocumentsTab";
+import FormattedInput from "./FormattedInput";
 import ParametersTab from "./ParametersTab";
 import ServiceTypeField from "./ServiceTypeField";
 import { ask, asking } from "../ask";
+import { isDay, wrongDay } from "../dates";
+import { useAskBeforeClosing } from "../hooks";
 
 interface Props {
   id: number;
@@ -112,11 +116,16 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
       amountOf(form.first_payment_amount) !== project.first_payment_amount ||
       amountOf(form.second_payment_amount) !== project.second_payment_amount);
 
+  useAskBeforeClosing(dirty);
+
   // Closing the window must not silently throw away what was just typed.
   const requestClose = useCallback(async () => {
+    // On the other tabs a box saves its text when it is left. Closing with Esc or a click beside the window does not
+    // leave it, so that is done here.
+    if (tab !== "details") (document.activeElement as HTMLElement | null)?.blur();
     if (dirty && !(await ask("Close without saving your changes?", "Close without saving"))) return;
     onClose();
-  }, [dirty, onClose]);
+  }, [dirty, onClose, tab]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -151,6 +160,16 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
   async function save() {
     if (!form.name.trim()) {
       setError("Give the project a name before saving.");
+      return;
+    }
+    const wrong = wrongDay({
+      "Day started": form.started_at,
+      "Day ended": form.ended_at,
+      "1st payment date": form.first_payment_at,
+      "2nd payment date": form.second_payment_at,
+    });
+    if (wrong) {
+      setError(wrong);
       return;
     }
     setBusy(true);
@@ -202,8 +221,9 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
   }
 
   const value = amountOf(form.contract_value);
-  // a payment counts as received once its day is entered
-  const received = PAYMENTS.reduce((sum, p) => sum + (form[p.day] ? amountOf(form[p.amount]) : 0), 0);
+  // a payment counts as received once its day is entered and that day has come
+  const today = todayIso();
+  const received = PAYMENTS.reduce((sum, p) => sum + (isDay(form[p.day]) && form[p.day] <= today ? amountOf(form[p.amount]) : 0), 0);
 
   const docsChanged = () => {
     reload();
@@ -271,20 +291,15 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                   </label>
                   <label>
                     Day started
-                    <input
-                      type="date"
-                      value={form.started_at}
-                      onChange={(e) => setForm({ ...form, started_at: e.target.value })}
-                    />
+                    <DateField value={form.started_at} onChange={(started_at) => setForm({ ...form, started_at })} />
                   </label>
                   <label>
                     Day ended
-                    <input
-                      type="date"
+                    <DateField
                       value={form.ended_at}
-                      min={form.started_at || undefined}
+                      min={form.started_at}
                       disabled={form.status !== "ended"}
-                      onChange={(e) => setForm({ ...form, ended_at: e.target.value })}
+                      onChange={(ended_at) => setForm({ ...form, ended_at })}
                     />
                   </label>
                   <ServiceTypeField value={form.service_type} onChange={(v) => setForm({ ...form, service_type: v })} />
@@ -295,10 +310,11 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                   <div className="fields fields-2">
                     <label>
                       Contract value (VND)
-                      <input
+                      <FormattedInput
                         inputMode="numeric"
+                        format={asAmount}
                         value={form.contract_value}
-                        onChange={(e) => setForm({ ...form, contract_value: asAmount(e.target.value) })}
+                        onChange={(contract_value) => setForm({ ...form, contract_value })}
                       />
                     </label>
                     <label>
@@ -314,24 +330,27 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                         <div className="field">
                           <label>
                             {payment.label} date
-                            <input
-                              type="date"
+                            <DateField
                               value={form[payment.day]}
-                              onChange={(e) => {
-                                setForm({ ...form, [payment.day]: e.target.value });
+                              onChange={(day) => {
+                                setForm({ ...form, [payment.day]: day });
                                 setAutoFilled({ ...autoFilled, [payment.day]: false });
                               }}
                             />
                           </label>
                           {autoFilled[payment.day] && <small className="muted">Filled in with today. Change it if needed.</small>}
+                          {isDay(form[payment.day]) && form[payment.day] > today && (
+                            <small className="warn">This day is still to come, so it does not count as received yet.</small>
+                          )}
                         </div>
                         <div className="field">
                           <label>
                             {payment.label} amount (VND)
-                            <input
+                            <FormattedInput
                               inputMode="numeric"
+                              format={asAmount}
                               value={form[payment.amount]}
-                              onChange={(e) => setForm({ ...form, [payment.amount]: asAmount(e.target.value) })}
+                              onChange={(amount) => setForm({ ...form, [payment.amount]: amount })}
                             />
                           </label>
                           {amountOf(form[payment.amount]) > 0 && !form[payment.day] && (

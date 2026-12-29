@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { ACCEPT, hasAllowedExtension } from "../types";
+import FileDrop from "../components/FileDrop";
+import { useAskBeforeClosing, useAskBeforeLeaving, useStillHere } from "../hooks";
+import { ACCEPT, refusal } from "../types";
 
 export default function NewTemplate() {
   const navigate = useNavigate();
@@ -12,6 +14,16 @@ export default function NewTemplate() {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const stillHere = useStillHere();
+  useAskBeforeLeaving(!busy && (name.trim() !== "" || file !== null), "Leave without creating this template?");
+  useAskBeforeClosing(busy); // another page can be opened meanwhile, but closing the window would stop the reading
+
+  function choose(picked: File | undefined) {
+    if (!picked) return;
+    const problem = refusal(picked.name);
+    if (!problem) setFile(picked);
+    setError(problem);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -27,7 +39,7 @@ export default function NewTemplate() {
     setError("");
     try {
       const created = await api.createTemplate(name.trim(), description, file);
-      navigate(`/templates/${created.id}`);
+      if (stillHere.current) navigate(`/templates/${created.id}`);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -56,32 +68,28 @@ export default function NewTemplate() {
 
         <section>
           <h2>Sample document</h2>
-          <div className="slots">
-            <li>
-              <span className={file ? "slot-file" : "muted"}>{file ? file.name : "No file chosen"}</span>
-              <span className="slot-actions">
-                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => fileRef.current?.click()}>
-                  {file ? "Change" : "Choose file"}
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  hidden
-                  accept={ACCEPT}
-                  onChange={(e) => {
-                    const picked = e.target.files?.[0];
-                    if (picked) {
-                      if (hasAllowedExtension(picked.name)) {
-                        setFile(picked);
-                        setError("");
-                      } else setError(`"${picked.name}" is not a supported file. Use Word (.docx), PDF or an image.`);
-                    }
-                    e.target.value = "";
-                  }}
-                />
-              </span>
-            </li>
-          </div>
+          <FileDrop disabled={busy} onFiles={(files) => choose(files[0])}>
+            <ul className="slots">
+              <li>
+                <span className={file ? "slot-file" : "muted"}>{file ? file.name : "No file chosen"}</span>
+                <span className="slot-actions">
+                  <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => fileRef.current?.click()}>
+                    {file ? "Change" : "Choose file"}
+                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    hidden
+                    accept={ACCEPT}
+                    onChange={(e) => {
+                      choose(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </span>
+              </li>
+            </ul>
+          </FileDrop>
           <p className="muted small">
             Best results come from a Word file: its layout is kept exactly. A PDF or a photo is read and rebuilt as a
             plain Word document, so its fonts and layout will differ from the original.
@@ -94,7 +102,11 @@ export default function NewTemplate() {
           </p>
         )}
         {busy && (
-          <p className="muted">{isScan ? "Reading the document. A scan can take a minute or two…" : "Reading the document…"}</p>
+          <p className="muted">
+            {isScan
+              ? "Reading the document. A scan can take a minute or two. You can go on with something else: the template will be in the list when it is ready."
+              : "Reading the document…"}
+          </p>
         )}
 
         <div>

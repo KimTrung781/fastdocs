@@ -44,7 +44,7 @@ def guide(version: str) -> list[dict]:
             ],
             "good_h": "Good to know",
             "good": [
-                "Updating: run the newer installer the same way. Your projects are kept.",
+                "Updating: close WiWiPhotography, then run the newer installer the same way. Your projects are kept. The version is shown at the bottom left of the app.",
                 "Uninstalling: Settings > Apps > WiWiPhotography > Uninstall. Your projects stay on the computer in the folder "
                 "%APPDATA%\\WiWiPhotography (delete that folder too if you want them gone).",
                 "Back up regularly: in WiWiPhotography open Backup, click \"Back up now\" and save the file on a USB drive or in Google Drive.",
@@ -82,7 +82,7 @@ def guide(version: str) -> list[dict]:
             ],
             "good_h": "Lưu ý",
             "good": [
-                "Cập nhật: chạy tệp cài đặt phiên bản mới giống như trên. Các dự án của bạn được giữ nguyên.",
+                "Cập nhật: đóng WiWiPhotography, rồi chạy tệp cài đặt phiên bản mới giống như trên. Các dự án của bạn được giữ nguyên. Số phiên bản hiện ở góc dưới bên trái của ứng dụng.",
                 "Gỡ cài đặt: Settings (Cài đặt) > Apps (Ứng dụng) > WiWiPhotography > Uninstall (Gỡ cài đặt). Các dự án vẫn còn trên máy, trong thư mục "
                 "%APPDATA%\\WiWiPhotography (xóa thư mục này nếu muốn xóa hẳn).",
                 "Sao lưu thường xuyên: trong WiWiPhotography mở mục Backup, bấm \"Back up now\" và lưu tệp vào USB hoặc Google Drive.",
@@ -127,7 +127,7 @@ def mac_guide(version: str) -> list[dict]:
             "good_h": "Good to know",
             "good": [
                 "If macOS says WiWiPhotography is \"damaged and can't be opened\", do not delete it: ask the person who gave you WiWiPhotography for help.",
-                "Updating: open the newer installer and drag WiWiPhotography onto Applications again, choosing Replace. Your projects are kept.",
+                "Updating: close WiWiPhotography, open the newer installer and drag WiWiPhotography onto Applications again, choosing Replace. Your projects are kept. The version is shown at the bottom left of the app.",
                 "Uninstalling: drag WiWiPhotography from Applications to the Trash. Your projects stay on the Mac in the folder "
                 "~/Library/Application Support/WiWiPhotography (in Finder: Go > Go to Folder, paste that path).",
                 "Back up regularly: in WiWiPhotography open Backup, click \"Back up now\" and save the file on a USB drive or in Google Drive.",
@@ -167,7 +167,7 @@ def mac_guide(version: str) -> list[dict]:
             "good_h": "Lưu ý",
             "good": [
                 "Nếu macOS báo WiWiPhotography \"bị hỏng và không thể mở\", đừng xóa: hãy hỏi người đã đưa WiWiPhotography cho bạn.",
-                "Cập nhật: mở bộ cài phiên bản mới và kéo WiWiPhotography vào Applications lần nữa, chọn Replace (Thay thế). Các dự án của bạn được giữ nguyên.",
+                "Cập nhật: đóng WiWiPhotography, mở bộ cài phiên bản mới và kéo WiWiPhotography vào Applications lần nữa, chọn Replace (Thay thế). Các dự án của bạn được giữ nguyên. Số phiên bản hiện ở góc dưới bên trái của ứng dụng.",
                 "Gỡ cài đặt: kéo WiWiPhotography từ Applications vào Thùng rác (Trash). Các dự án vẫn còn trên máy, trong thư mục "
                 "~/Library/Application Support/WiWiPhotography (trong Finder: Go > Go to Folder, dán đường dẫn đó).",
                 "Sao lưu thường xuyên: trong WiWiPhotography mở mục Backup, bấm \"Back up now\" và lưu tệp vào USB hoặc Google Drive.",
@@ -191,7 +191,7 @@ def to_markdown(sections: list[dict]) -> str:
 
 def to_docx(sections: list[dict], path: Path) -> None:
     from docx import Document
-    from docx.shared import Pt
+    from docx.shared import Cm, Pt
 
     doc = Document()
     doc.styles["Normal"].font.size = Pt(13)  # large print: this is for people who do not read manuals
@@ -203,8 +203,11 @@ def to_docx(sections: list[dict], path: Path) -> None:
         for x in s["need"]:
             doc.add_paragraph(x, style="List Bullet")
         doc.add_heading(s["steps_h"], 1)
-        for x in s["steps"]:
-            doc.add_paragraph(x, style="List Number")
+        for i, x in enumerate(s["steps"], 1):
+            # The numbers are ordinary text: Word's own numbering would go on from the English part (6, 7, 8, ...).
+            p = doc.add_paragraph(f"{i}.\t{x}")
+            p.paragraph_format.left_indent, p.paragraph_format.first_line_indent = Cm(0.9), Cm(-0.9)
+            p.paragraph_format.tab_stops.add_tab_stop(Cm(0.9))
         doc.add_heading(s["drive_h"], 1)
         for x in s["drive"]:
             doc.add_paragraph(x, style="List Bullet")

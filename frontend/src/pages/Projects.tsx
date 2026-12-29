@@ -1,20 +1,22 @@
 import { Search } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import ProjectModal from "../components/ProjectModal";
 import StatusPill from "../components/StatusPill";
-import { DOC_SLOTS, STATUSES, STATUS_LABEL, fmtDay, fmtVnd } from "../types";
+import { DOC_SLOTS, STATUSES, STATUS_LABEL, fmtDay, fmtVnd, todayIso } from "../types";
 import type { Project, SortBy, Status, Tab } from "../types";
 
 /** The day a payment was made, or a reminder when the status says it was made but no day is entered. */
 function PaymentDay({ day, due, amount }: { day: string | null; due: boolean; amount: number }) {
-  if (day)
+  if (day) {
+    const toCome = day > todayIso();
     return (
-      <span className="paid" title={amount ? fmtVnd(amount) : undefined}>
+      <span className={toCome ? "muted" : "paid"} title={toCome ? "Still to come" : amount ? fmtVnd(amount) : undefined}>
         {fmtDay(day)}
       </span>
     );
+  }
   if (due)
     return (
       <span className="no-date" title="Open the project and enter this payment date">
@@ -38,11 +40,17 @@ export default function Projects() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState("");
 
+  const asked = useRef(0);
   const load = useCallback(() => {
+    const question = ++asked.current; // an earlier, slower answer must not replace a later one
     api
       .listProjects(q, status || undefined, sort)
-      .then(setProjects)
-      .catch((e: Error) => setError(e.message));
+      .then((found) => {
+        if (question !== asked.current) return;
+        setProjects(found);
+        setError("");
+      })
+      .catch((e: Error) => question === asked.current && setError(e.message));
   }, [q, status, sort]);
 
   useEffect(() => {
@@ -77,8 +85,8 @@ export default function Projects() {
         <label className="search">
           <Search size={16} aria-hidden />
           <input
-            placeholder="Search by project name"
-            aria-label="Search by project name"
+            placeholder="Search by name, service, invoice or description"
+            aria-label="Search by name, service, invoice or description"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />

@@ -1,5 +1,6 @@
-from datetime import date, timedelta
+from datetime import date
 
+import sqlite3
 import unicodedata
 
 import pytest
@@ -256,3 +257,54 @@ def test_vietnamese_typed_as_letters_plus_marks_is_still_found(client):
     finally:
         client.delete(f"/api/projects/{a['id']}")
         client.delete(f"/api/projects/{b['id']}")
+
+
+# ---------- searching ----------
+
+def test_search_works_without_accents_and_in_every_detail(client):
+    def new(**body):
+        return client.post("/api/projects", json=body).json()["id"]
+
+    wedding = new(name="Đám cưới Hạnh & Quân", service_type="Cưới hỏi", invoice_number="HĐ-0042")
+    menu = new(name="Thực đơn mùa hè", service_type="F&B photo", description="From quotation 00012\nCustomer: Nhà hàng Đầm Sen\nContact: 0905 123 456")
+    try:
+        def found(q):
+            return [i for i in (p["id"] for p in client.get("/api/projects", params={"q": q}).json()) if i in (wedding, menu)]
+
+        for typed in ("dam cuoi", "DAM CUOI", "  hanh  &  quan ", "đám cưới", "cuoi hoi", "hd-0042", "HĐ-0042"):
+            assert found(typed) == [wedding], typed
+        for typed in ("dam sen", "Đầm Sen", "0905 123", "f&b", "00012"):
+            assert found(typed) == [menu], typed
+        assert sorted(found("dam")) == sorted([wedding, menu])  # without accents: both "Đám" and "Đầm"
+        assert found("đám") == [wedding] and found("đầm") == [menu]  # with accents: only what was meant
+        assert found("khong co") == []
+    finally:
+        client.delete(f"/api/projects/{wedding}")
+        client.delete(f"/api/projects/{menu}")
+
+
+# ---------- answers when something is wrong ----------
+
+@pytest.mark.parametrize("body", [b'{"name": "x \\ud83d"}', b'{"name": "x", "contract_value": NaN}'], ids=["half an emoji", "not a number"])
+def test_values_that_cannot_be_repeated_are_still_refused_properly(client, body):
+    r = client.post("/api/projects", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and r.json()["detail"][0]["msg"] and "input" not in r.json()["detail"][0]
+
+
+@pytest.mark.parametrize("error,status,words", [
+    (RuntimeError("boom at line 12"), 500, "Try again"),
+    (OSError(28, "No space left on device"), 507, "disk is full"),
+    (sqlite3.OperationalError("database or disk is full"), 507, "disk is full"),
+])
+def test_an_unexpected_error_is_explained_in_plain_words(monkeypatch, error, status, words):
+    from fastapi.testclient import TestClient
+
+    from app import stats
+    from app.main import app
+
+    def fail(*_):
+        raise error
+
+    monkeypatch.setattr(stats, "compute", fail)
+    r = TestClient(app, base_url="http://127.0.0.1:8765", raise_server_exceptions=False).get("/api/stats?year=2026&index=1")
+    assert r.status_code == status and words in r.json()["detail"] and "boom" not in r.text

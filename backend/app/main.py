@@ -1,25 +1,31 @@
+import errno
 import shutil
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Literal
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from . import backup, documents, jobs, models, quotes, schemas, stats, templates
+from . import backup, documents, jobs, lifeline, models, quotes, rescue, schemas, stats, templates
 from .security import LocalOnly
-from .textutil import collate_key, nfc
+from .textutil import collate_key, found_in, nfc
 from .db import FILES_DIR, get_db, prepare_database
 
 backup.recover()  # first: an interrupted restore must be undone before the data is used
+rescue.check_at_start()
 prepare_database()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    lifeline.stop_with_the_app()
+    rescue.keep_copies()
     jobs.requeue_unfinished()  # resume scans interrupted by a restart
     yield
 
@@ -31,6 +37,21 @@ app.include_router(templates.router)
 app.include_router(stats.router)
 app.include_router(quotes.router)
 app.include_router(backup.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def not_accepted(_: Request, exc: RequestValidationError):
+    """What was wrong with what was typed. (Without repeating it: it can hold what no answer can, like half an emoji.)"""
+    return JSONResponse({"detail": [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]}, 422)
+
+
+@app.exception_handler(Exception)
+async def unexpected(_: Request, exc: Exception):
+    """A message a person can do something with. The error itself still goes to the log file."""
+    if getattr(exc, "errno", None) == errno.ENOSPC or "disk is full" in str(exc):
+        return JSONResponse({"detail": documents.DISK_FULL}, 507)
+    return JSONResponse({"detail": "Something went wrong in WiWiPhotography. Try again. If it keeps happening, close the app and open it again."}, 500)
+
 
 STATUSES = ("started", "first_payment_done", "second_payment_done", "service_done", "ended")
 
@@ -74,7 +95,14 @@ def dashboard(db: Session = Depends(get_db)):
         "counts": counts,
         "total": len(projects),
         "recent": [_out(p) for p in projects[:6]],
+        "last_backup_at": backup.last_backup_at(),
+        "rescued": rescue.note(),
     }
+
+
+@app.post("/api/rescued/seen", status_code=204)
+def rescued_seen():
+    rescue.forget_note()
 
 
 def _by_service_then_start(p: models.Project):
@@ -104,10 +132,8 @@ def list_projects(
         stmt = stmt.where(models.Project.status == status)
     projects = db.scalars(stmt).all()
     if q:
-        # casefold in Python: SQLite's LIKE is not case-insensitive for Vietnamese letters.
-        # nfc: names saved by an earlier version may hold letters in their two-character form.
-        needle = nfc(q).strip().casefold()
-        projects = [p for p in projects if needle in nfc(p.name).casefold()]
+        # in Python, because SQLite's LIKE does not know Vietnamese letters
+        projects = [p for p in projects if found_in(q, p.name, p.service_type, p.invoice_number, p.description)]
     if sort == "service":
         # sorted in Python for the same reason: SQLite can't order Vietnamese letters properly
         projects = sorted(projects, key=_by_service_then_start)

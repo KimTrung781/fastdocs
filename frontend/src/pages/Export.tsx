@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import StatusPill from "../components/StatusPill";
+import { readyText } from "../desktop";
 import { STATUSES, STATUS_LABEL, fmtDay, fmtVnd } from "../types";
 import type { EventCounts, PeriodKind, Stats } from "../types";
 
@@ -12,10 +13,10 @@ const COUNTS: { key: keyof EventCounts; label: string }[] = [
   { key: "ended", label: "Projects ended" },
 ];
 
-const now = new Date();
 const monthName = (m: number) => new Date(2000, m - 1, 1).toLocaleDateString("en", { month: "long" });
 
 export default function Export() {
+  const [now] = useState(() => new Date()); // when the page was opened: the app can stay open over New Year
   const [kind, setKind] = useState<PeriodKind>("month");
   const [year, setYear] = useState(now.getFullYear());
   const [index, setIndex] = useState(now.getMonth() + 1);
@@ -52,7 +53,7 @@ export default function Export() {
     setError("");
     setDone("");
     try {
-      setDone(`${await api.downloadStats(kind, year, index)} is ready: choose where to save it.`);
+      setDone(readyText(await api.downloadStats(kind, year, index)));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -152,6 +153,11 @@ export default function Export() {
           {stats.owed.amount_without_date > 0 && (
             <p className="warn small">
               Payments with an amount but no date: {stats.owed.amount_without_date}. They still count as not received.
+            </p>
+          )}
+          {stats.owed.still_to_come > 0 && (
+            <p className="warn small">
+              Payments dated after today: {stats.owed.still_to_come}. They count as received once that day has come.
             </p>
           )}
           {stats.owed.without_value > 0 && (

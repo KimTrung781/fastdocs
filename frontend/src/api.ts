@@ -60,7 +60,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** Hand a file to the browser's normal download. */
-export function saveBlob(blob: Blob, name: string) {
+function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -72,8 +72,8 @@ export function saveBlob(blob: Blob, name: string) {
 }
 
 /** Download a file made by the server under the name the server gave it. Returns that name. */
-async function download(path: string): Promise<string> {
-  const res = await call(path);
+async function download(path: string, init?: RequestInit): Promise<string> {
+  const res = await call(path, init);
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") ?? "");
   const name = encoded ? decodeURIComponent(encoded[1]) : "download";
   saveBlob(await res.blob(), name);
@@ -101,6 +101,7 @@ export const documentFileUrl = (id: number) => `/api/documents/${id}/file`;
 
 export const api = {
   dashboard: () => request<DashboardData>("/dashboard"),
+  rescuedSeen: () => request<void>("/rescued/seen", { method: "POST" }),
 
   listProjects: (q = "", status?: Status, sort?: SortBy) => {
     const qs = new URLSearchParams();
@@ -152,8 +153,8 @@ export const api = {
   renameTemplateField: (fieldId: number, name: string) =>
     request<TemplateDetail>(`/template-fields/${fieldId}`, json("PATCH", { name })),
   deleteTemplateField: (fieldId: number) => request<TemplateDetail>(`/template-fields/${fieldId}`, { method: "DELETE" }),
-  generate: async (id: number, values: Record<string, string>, filename: string): Promise<Blob> =>
-    (await call(`/templates/${id}/generate`, json("POST", { values, filename }))).blob(),
+  downloadGenerated: (id: number, values: Record<string, string>, filename: string) =>
+    download(`/templates/${id}/generate`, json("POST", { values, filename })),
 
   stats: (kind: PeriodKind, year: number, index: number) =>
     request<Stats>(`/stats?kind=${kind}&year=${year}&index=${index}`),
@@ -180,6 +181,7 @@ export const api = {
     a.click();
     a.remove();
   },
+  backupSaved: () => request<{ last_backup_at: string }>("/backup/saved", { method: "POST" }),
   checkBackup: (file: File) =>
     request<Counts & { token: string; created_at: string }>("/restore/check", {
       method: "POST",

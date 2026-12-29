@@ -3,6 +3,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+from array import array
 from pathlib import Path
 
 import pytest
@@ -320,8 +321,8 @@ def test_a_document_can_be_changed_while_it_is_being_read(client, wait_done, pau
 
 @pytest.mark.parametrize(
     "name,data",
-    [("empty.pdf", b""), ("broken.pdf", b"%PDF-1.4 nonsense"), ("broken.png", b"not a picture"), ("old.docx", b"\xd0\xcf\x11\xe0")],
-    ids=["empty", "pdf", "picture", "old-word"],
+    [("broken.pdf", b"%PDF-1.4 nonsense"), ("broken.png", b"not a picture"), ("broken.heic", b"not a picture"), ("old.docx", b"\xd0\xcf\x11\xe0")],
+    ids=["pdf", "picture", "iphone-photo", "old-word"],
 )
 def test_a_file_that_cannot_be_opened_says_so_in_plain_words(client, project, wait_done, name, data):
     assert upload(client, project["id"], 1, name, data).status_code == 201
@@ -394,3 +395,286 @@ def test_the_second_try_note_is_gone_once_the_scan_works(client, project, wait_d
     jobs.process_document(doc_id)
     doc = client.get(f"/api/projects/{project['id']}").json()["documents"][0]
     assert (doc["status"], doc["error"]) == ("done", "")
+
+
+def test_an_empty_file_is_refused_with_the_likely_reason(client, project):
+    r = upload(client, project["id"], 1, "Hợp đồng.pdf", b"")
+    assert r.status_code == 400 and "empty" in r.json()["detail"] and "Google Drive" in r.json()["detail"]
+    assert client.get(f"/api/projects/{project['id']}").json()["documents"] == []
+    assert list((FILES_DIR / str(project["id"])).glob("*")) == []
+
+
+def test_a_file_that_is_too_large_is_refused_and_not_kept(client, project, monkeypatch):
+    from app import documents
+
+    monkeypatch.setattr(documents, "MAX_UPLOAD_BYTES", 2 * 1024 * 1024)
+    r = upload(client, project["id"], 1, "to.pdf", b"x" * (2 * 1024 * 1024 + 1))
+    assert r.status_code == 413 and "larger than 2 MB" in r.json()["detail"]
+    assert list((FILES_DIR / str(project["id"])).glob("*")) == []
+
+
+@pytest.mark.parametrize("name,hint", [("cu.doc", "Save As"), ("bang.xlsx", ".xlsx"), ("khong duoi", "no ending")])
+def test_other_kinds_of_files_are_refused_with_advice(client, project, name, hint):
+    r = upload(client, project["id"], 1, name, b"x")
+    assert r.status_code == 400 and hint in r.json()["detail"]
+
+
+# ---------- pictures as scanners and phones save them ----------
+
+class Watching:
+    """Stands in for the OCR and keeps the pictures it is given."""
+
+    def __init__(self):
+        self.pictures = []
+
+    def read(self, picture):
+        self.pictures.append(picture.copy())
+        return []
+
+
+@pytest.fixture
+def watching(monkeypatch):
+    engine = Watching()
+    monkeypatch.setattr(extract, "get_engine", lambda: engine)
+    return engine
+
+
+def saved(picture, kind, **options) -> bytes:
+    buf = io.BytesIO()
+    picture.save(buf, kind, **options)
+    return buf.getvalue()
+
+
+def read_back(tmp_path, name, data):
+    (tmp_path / name).write_bytes(data)
+    return extract.extract_document(tmp_path / name)
+
+
+def test_every_page_of_a_scanned_tif_is_read(tmp_path, watching):
+    pages = [Image.new("RGB", (40, 30), color) for color in ("white", "#eeeeee", "#dddddd")]
+    got = read_back(tmp_path, "3 trang.tif", saved(pages[0], "TIFF", save_all=True, append_images=pages[1:]))
+    assert got.pages == 3 and [p.getpixel((5, 5))[0] for p in watching.pictures] == [255, 0xEE, 0xDD]
+
+
+def test_the_small_preview_inside_a_tif_is_not_a_page(tmp_path, watching):
+    from PIL import TiffImagePlugin
+
+    preview = Image.new("RGB", (8, 6), "white")
+    tags = TiffImagePlugin.ImageFileDirectory_v2()
+    tags[254] = 1  # "a smaller copy of another picture in this file"
+    preview.encoderinfo = {"tiffinfo": tags}
+    data = saved(Image.new("RGB", (40, 30), "white"), "TIFF", save_all=True, append_images=[preview])
+    assert read_back(tmp_path, "photo.tif", data).pages == 1 and watching.pictures[0].size == (40, 30)
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_black_text_on_a_see_through_background_stays_readable(tmp_path, watching, mode):
+    picture = Image.new("RGBA", (40, 30), (0, 0, 0, 0))
+    picture.paste((0, 0, 0, 255), (10, 10, 20, 20))
+    read_back(tmp_path, "logo.png", saved(picture.convert(mode), "PNG"))
+    seen = watching.pictures[0]
+    assert seen.mode == "RGB" and seen.getpixel((1, 1)) == (255, 255, 255) and seen.getpixel((15, 15)) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("white,dark", [(65535, 3000), (4095, 200)], ids=["16 bits", "12 bits"])
+def test_scans_with_more_than_8_bits_per_dot_are_not_washed_out(tmp_path, watching, white, dark):
+    dots = array("H", [dark if 10 <= x < 20 and 10 <= y < 20 else white for y in range(30) for x in range(40)])
+    if sys.byteorder == "big":
+        dots.byteswap()
+    picture = Image.frombytes("I;16", (40, 30), dots.tobytes())
+    for name, kind in (("scan.tif", "TIFF"), ("scan.png", "PNG")):
+        watching.pictures.clear()
+        read_back(tmp_path, name, saved(picture, kind))
+        assert watching.pictures[0].getpixel((1, 1))[0] > 250 and watching.pictures[0].getpixel((15, 15))[0] < 30
+
+
+def test_a_photo_taken_sideways_is_turned_upright(tmp_path, watching):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # the phone was held upright, the sensor lies on its side
+    read_back(tmp_path, "photo.jpg", saved(Image.new("RGB", (40, 30), "white"), "JPEG", exif=exif))
+    assert watching.pictures[0].size == (30, 40)
+
+
+def test_iphone_photos_are_read(tmp_path, watching):
+    heif = pytest.importorskip("pillow_heif", reason="only this package can make such a photo for the test")
+    photo = heif.from_pillow(Image.new("RGB", (64, 48), "#336699"))
+    photo.save(tmp_path / "IMG_0001.HEIC", quality=90)
+    got = extract.extract_document(tmp_path / "IMG_0001.HEIC")
+    assert got.pages == 1 and watching.pictures[0].size == (64, 48)
+    assert abs(watching.pictures[0].getpixel((30, 20))[2] - 0x99) < 12
+
+
+def test_a_picture_that_was_copied_only_halfway_says_so(client, project, wait_done, watching):
+    noise = Image.effect_noise((200, 200), 80).convert("RGB")
+    data = saved(noise, "JPEG")
+    assert upload(client, project["id"], 1, "nua chung.jpg", data[: len(data) // 2]).status_code == 201
+    doc = wait_done(project["id"])[0]
+    assert doc["status"] == "failed" and "missing" in doc["error"] and "Error" not in doc["error"]
+
+
+def test_invisible_marks_and_split_letters_in_a_pdf_are_tidied(monkeypatch):
+    assert extract._visible("nghe\u0323\u0302 thu\u00ad\u0002\ufffe") == "nghệ thu"
+
+
+# ---------- PDFs that somebody filled in ----------
+
+def make_filled_in_form() -> bytes:
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf)
+    c.drawString(72, 750, "Customer name:")
+    c.drawString(72, 700, "Phone:")
+    c.drawString(72, 650, "Please fill in both boxes and send this form back to us.")
+    c.acroForm.textfield(name="n", value="Nguyen Van A", x=180, y=742, width=200, height=20)
+    c.acroForm.textfield(name="p", value="0905 123 456", x=180, y=692, width=200, height=20)
+    c.save()
+    return buf.getvalue()
+
+
+def make_pdf_with_a_text_note() -> bytes:
+    """Text put on top of a page, as "Fill & Sign" or the Mac's Preview does. Written out by hand: no library here can."""
+    def stream(head: str, content: str) -> str:
+        return f"<< {head} /Length {len(content)} >>\nstream\n{content}\nendstream"
+
+    fonts = "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] {fonts} /Contents 4 0 R /Annots [5 0 R] >>",
+        stream("", "BT /F1 12 Tf 72 700 Td (Customer name:) Tj 0 -40 Td (Thank you for choosing our studio.) Tj ET"),
+        "<< /Type /Annot /Subtype /FreeText /Rect [180 695 380 715] /Contents (Tran Thi B) /DA (/F1 12 Tf) /F 4 /AP << /N 6 0 R >> >>",
+        stream(f"/Type /XObject /Subtype /Form /BBox [0 0 200 20] {fonts}", "BT /F1 12 Tf 2 5 Td (Tran Thi B) Tj ET"),
+    ]
+    data, places = "%PDF-1.7\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(data))
+        data += f"{number} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{at:010} 00000 n \n" for at in places)
+    data += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(data)}\n%%EOF\n"
+    return data.encode("latin-1")
+
+
+@pytest.mark.parametrize("make,pairs", [
+    (make_filled_in_form, [("Customer name", "Nguyen Van A"), ("Phone", "0905 123 456")]),
+    (make_pdf_with_a_text_note, [("Customer name", "Tran Thi B")]),
+], ids=["form", "text on top"])
+def test_what_a_customer_filled_in_is_read_with_its_label(tmp_path, make, pairs):
+    got = read_back(tmp_path, "form.pdf", make())
+    assert got.engine == "pdf-text" and [(p["key"], p["value"]) for p in got.params] == pairs
+
+
+def test_what_was_filled_in_on_a_scanned_page_is_in_the_picture_for_the_ocr(tmp_path):
+    (tmp_path / "form.pdf").write_bytes(make_filled_in_form())
+    page = next(extract._page_images(tmp_path / "form.pdf"))
+    dot = page.width / 595.27  # one point
+    box = page.crop([int(v * dot) for v in (182, 842 - 760, 378, 842 - 744)])
+    assert box.convert("L").getextrema()[0] < 100
+
+
+# ---------- when several things happen at once ----------
+
+def test_a_new_document_never_shows_what_was_read_from_a_removed_one(client, wait_done, monkeypatch):
+    """SQLite gives a new document the number of the one that was just deleted."""
+    first_is_read, go_on = threading.Event(), threading.Event()
+    seen = []
+
+    class Engine:
+        def read(self, _picture):
+            if not first_is_read.is_set():
+                first_is_read.set()
+                assert go_on.wait(10)
+                return [{"text": "Khách cũ: Nguyễn Một", "score": 0.9, "box": [0, 0, 100, 30], "rotated": False}]
+            seen.append([p["key"] for p in params_of(client, pid)] + [client.get(f"/api/documents/{new['id']}/text").json()["text"]])
+            return [{"text": "Khách mới: Trần Hai", "score": 0.9, "box": [0, 0, 100, 30], "rotated": False}]
+
+    monkeypatch.setattr(extract, "get_engine", lambda: Engine())
+    pid = client.post("/api/projects", json={"name": "A"}).json()["id"]
+    try:
+        old = upload(client, pid, 1, "cu.png", make_png()).json()
+        assert first_is_read.wait(10)
+        client.delete(f"/api/documents/{old['id']}")
+        new = upload(client, pid, 1, "moi.png", make_png()).json()
+        assert new["id"] == old["id"]
+        go_on.set()
+        doc = wait_done(pid)[0]
+        assert doc["status"] == "done" and seen == [[""]]  # nothing of the old one while the new one was waiting
+        assert [(p["key"], p["value"]) for p in params_of(client, pid)] == [("Khách mới", "Trần Hai")]
+    finally:
+        go_on.set()
+        client.delete(f"/api/projects/{pid}")
+
+
+def test_a_long_scan_that_was_removed_does_not_keep_the_next_one_waiting(client, wait_done, monkeypatch):
+    on_page_one, go_on, pages = threading.Event(), threading.Event(), []
+
+    class Engine:
+        def read(self, picture):
+            pages.append(picture.size)
+            on_page_one.set()
+            assert go_on.wait(10)
+            return []
+
+    monkeypatch.setattr(extract, "get_engine", lambda: Engine())
+    pid = client.post("/api/projects", json={"name": "A"}).json()["id"]
+    try:
+        doc = upload(client, pid, 1, "200 trang.pdf", make_scanned_pdf(5)).json()
+        assert on_page_one.wait(10)
+        client.delete(f"/api/documents/{doc['id']}")
+        upload(client, pid, 1, "ngan.png", make_png())
+        go_on.set()
+        assert wait_done(pid)[0]["status"] == "done"
+        assert len(pages) == 2 and pages[1] == (300, 200)  # page 1 of the long one, then the next document
+    finally:
+        go_on.set()
+        client.delete(f"/api/projects/{pid}")
+
+
+def test_a_result_that_cannot_be_saved_ends_as_failed_not_as_reading_forever(client, project, wait_done, monkeypatch):
+    half = extract.Extracted(["nửa ký tự \ud83d"], [], "ocr", 1)
+    monkeypatch.setattr(extract, "extract_document", lambda *_: half)
+    upload(client, project["id"], 1, "a.png", make_png())
+    assert wait_done(project["id"])[0]["status"] == "failed"
+
+
+def test_two_files_sent_to_one_place_at_once_leave_one_document(client, project, wait_done):
+    senders = [threading.Thread(target=upload, args=(client, project["id"], 1, f"{i}.docx", make_docx())) for i in range(6)]
+    [t.start() for t in senders]
+    [t.join() for t in senders]
+    assert len(wait_done(project["id"])) == 1
+    assert len(list((FILES_DIR / str(project["id"])).glob("*"))) == 1
+
+
+def test_a_full_disk_is_named_and_leaves_no_half_file(client, project, monkeypatch):
+    import errno
+
+    from app import documents
+
+    real_open = open
+
+    def full(path, mode="r", *args, **kwargs):
+        handle = real_open(path, mode, *args, **kwargs)
+        if "w" in mode:
+            class Full:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_):
+                    handle.close()
+
+                def write(self, _data):
+                    raise OSError(errno.ENOSPC, "No space left on device")
+
+            return Full()
+        return handle
+
+    monkeypatch.setattr(documents, "open", full, raising=False)
+    r = upload(client, project["id"], 1, "a.png", make_png())
+    assert r.status_code == 507 and "disk is full" in r.json()["detail"]
+    assert list((FILES_DIR / str(project["id"])).glob("*")) == []
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_a_parameter_needs_a_name(client, project, name):
+    assert client.post(f"/api/projects/{project['id']}/params", json={"key": name, "value": "x"}).status_code == 422
+    p = client.post(f"/api/projects/{project['id']}/params", json={"key": " Tên ", "value": "x"}).json()
+    assert p["key"] == "Tên"
+    assert client.patch(f"/api/params/{p['id']}", json={"key": name}).status_code == 422

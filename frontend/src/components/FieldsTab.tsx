@@ -18,7 +18,25 @@ const paraOf = (n: Node | null): HTMLElement | null =>
 // sent to it and received from it are in its count, so text is measured and cut letter by letter.
 const letterCount = (text: string) => Array.from(text).length;
 
-const countOccurrences = (haystack: string, needle: string) => (needle ? haystack.split(needle).length - 1 : 0);
+/** Two neighbouring characters of one word, or of one run of the same sign (a dotted line). As in docx_tools.py. */
+const belongTogether = (a: string, b: string) =>
+  (/[\p{L}\p{N}\p{M}]/u.test(a) && /[\p{L}\p{N}\p{M}]/u.test(b)) || (a === b && !/\s/.test(a));
+
+/** Where the text stands on its own in a paragraph: "An" is not found inside "Anh". Positions in letters. */
+function standsAlone(paragraph: string, needle: string): number[] {
+  const text = Array.from(paragraph);
+  const wanted = Array.from(needle);
+  const found: number[] = [];
+  for (let at = 0; at + wanted.length <= text.length; at++) {
+    if (!wanted.every((c, i) => text[at + i] === c)) continue;
+    const end = at + wanted.length;
+    if (at > 0 && belongTogether(text[at - 1], text[at])) continue;
+    if (end < text.length && belongTogether(text[end - 1], text[end])) continue;
+    found.push(at);
+    at = end - 1;
+  }
+  return found;
+}
 
 function FieldRow({
   field,
@@ -81,7 +99,9 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
   const [name, setName] = useState("");
   const [everywhere, setEverywhere] = useState(true);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
+  const pressedIn = useRef<HTMLElement | null>(null); // the paragraph in which the mouse button went down
 
   useEffect(() => {
     api
@@ -99,12 +119,21 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
     return m;
   }, [tpl.fields]);
 
-  function onMouseUp() {
+  function takeSelection(pressed: HTMLElement) {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-    const range = sel.getRangeAt(0);
+    const range = sel.getRangeAt(0).cloneRange();
+    // dragged past the edge of the document: up to the end of the paragraph it began in
+    if (!previewRef.current?.contains(range.startContainer)) range.setStart(pressed, 0);
+    if (!previewRef.current?.contains(range.endContainer)) range.setEnd(pressed, pressed.childNodes.length);
     const el = paraOf(range.startContainer);
-    if (!el || el !== paraOf(range.endContainer) || !previewRef.current?.contains(el)) {
+    if (el && el !== paraOf(range.endContainer)) {
+      // a triple click takes the whole paragraph, and the browser ends that at the start of the next one
+      const rest = range.cloneRange();
+      rest.setStart(el, el.childNodes.length);
+      if (rest.toString().trim() === "") range.setEnd(el, el.childNodes.length);
+    }
+    if (!el || el !== paraOf(range.endContainer)) {
       setPending(null);
       setError("Select text inside one paragraph.");
       return;
@@ -112,22 +141,42 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
     const before = range.cloneRange();
     before.selectNodeContents(el);
     before.setEnd(range.startContainer, range.startOffset);
-    const start = letterCount(before.toString());
-    const raw = range.toString();
-    const lead = raw.length - raw.trimStart().length;
-    const text = raw.trim();
-    if (!text) return;
+    const letters = Array.from(el.textContent ?? "");
+    let start = letterCount(before.toString());
+    let end = start + letterCount(range.toString());
+    while (start < end && /\s/.test(letters[start])) start++;
+    while (end > start && /\s/.test(letters[end - 1])) end--;
+    if (start === end) return;
+    const blank = !letters.slice(start, end).some((c) => /[\p{L}\p{N}]/u.test(c));
+    if (blank) {
+      // a dotted line to write on: take all of it, or some dots would stay behind the filled-in text
+      while (start > 0 && letters[start - 1] === letters[start]) start--;
+      while (end < letters.length && letters[end] === letters[end - 1]) end++;
+    }
     setError("");
-    setPending({ p: Number(el.dataset.p), start: start + lead, end: start + lead + letterCount(text), text });
+    setEverywhere(!blank); // the other dotted lines are for other things
+    setPending({ p: Number(el.dataset.p), start, end, text: letters.slice(start, end).join("") });
   }
+
+  // The button may be let go outside the document, so that is listened for on the whole page.
+  useEffect(() => {
+    const onMouseUp = () => {
+      const pressed = pressedIn.current;
+      pressedIn.current = null;
+      if (pressed) takeSelection(pressed);
+    };
+    document.addEventListener("mouseup", onMouseUp);
+    return () => document.removeEventListener("mouseup", onMouseUp);
+  }, []);
 
   async function makeField(e: FormEvent) {
     e.preventDefault();
-    if (!pending) return;
+    if (!pending || busy) return;
     if (!name.trim()) {
       setError("Give the field a name.");
       return;
     }
+    setBusy(true);
     try {
       onChange(
         await api.addTemplateField(tpl.id, {
@@ -144,6 +193,8 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
       window.getSelection()?.removeAllRanges();
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -160,7 +211,15 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
   }
 
   const sameName = pending && tpl.fields.find((f) => f.name.toLowerCase() === name.trim().toLowerCase());
-  const places = pending && paras ? paras.reduce((n, p) => n + countOccurrences(p.text, pending.text), 0) : 0;
+  // the selected place always counts, the others where the same text stands on its own
+  const places = !pending
+    ? 0
+    : 1 +
+      (paras ?? []).reduce(
+        (n, p) =>
+          n + standsAlone(p.text, pending.text).filter((at) => p.index !== pending.p || at >= pending.end || at + letterCount(pending.text) <= pending.start).length,
+        0,
+      );
 
   return (
     <div className="editor">
@@ -171,7 +230,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
             plain Word document, so its fonts and layout differ from the original.
           </p>
         )}
-        <div className="preview" ref={previewRef} onMouseUp={onMouseUp}>
+        <div className="preview" ref={previewRef} onMouseDown={(e) => (pressedIn.current = paraOf(e.target as Node))}>
           {!paras && !error && <p className="muted">Loading…</p>}
           {paras?.map((par) => {
             const spots: { s: number; e: number; field?: TemplateField }[] = [...(spotsByPara.get(par.index) ?? [])];
@@ -227,7 +286,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
                   <option key={f.id} value={f.name} />
                 ))}
               </datalist>
-              <button className="btn btn-primary" type="submit">
+              <button className="btn btn-primary" type="submit" disabled={busy}>
                 {sameName ? "Add to field" : "Make field"}
               </button>
               <button className="btn btn-quiet" type="button" onClick={() => setPending(null)}>

@@ -12,7 +12,7 @@ import pytest
 from docx import Document
 
 from app import backup, models
-from app.db import DATA_DIR, DB_PATH, FILES_DIR, SessionLocal
+from app.db import DATA_DIR, DB_PATH, FILES_DIR, SessionLocal, copy_database
 
 
 def docx_bytes(text="Hợp đồng số: 01/2026"):
@@ -82,7 +82,8 @@ def test_a_backup_holds_the_database_and_the_files(client, library):
         assert z.testzip() is None
         assert len(stored) == 1 and z.read(stored[0]).startswith(b"PK")
         assert "fastdocs.db" in z.namelist()
-    assert manifest["app"] == "WiWiPhotography" and manifest["format"] == 1
+    assert manifest["app"] == "WiWiPhotography"
+    assert manifest["format"] == 2  # version 0.1 must refuse it: it would put the fields of a template in the wrong places
     assert manifest["projects"] >= 1 and manifest["documents"] >= 1 and manifest["quotes"] >= 1
 
 
@@ -146,7 +147,7 @@ def rezip(data: bytes, change) -> bytes:
 def test_wrong_or_damaged_files_are_refused_and_nothing_changes(client, library):
     data = make_backup(client)
     before = names(client)
-    newer = json.dumps({"app": "WiWiPhotography", "format": 2})
+    newer = json.dumps({"app": "WiWiPhotography", "format": backup.FORMAT + 1})
     bad = {
         "not a zip": b"hello",
         "empty": b"",
@@ -221,7 +222,7 @@ def test_a_restore_cut_short_is_rolled_back_at_the_next_start(client, library):
     # the state a power cut leaves behind: data set aside, the new files in place, the database half done
     safety = DATA_DIR / "before-restore-20260101-000000-000000"
     safety.mkdir()
-    backup._copy_db(DB_PATH, safety / "fastdocs.db")
+    copy_database(DB_PATH, safety / "fastdocs.db")
     FILES_DIR.rename(safety / "files")
     FILES_DIR.mkdir()
     (FILES_DIR / "from-the-backup.txt").write_text("x")
@@ -242,6 +243,7 @@ def test_a_backup_made_by_an_earlier_version_is_upgraded(client, library):
     """Older databases lack the money columns; restoring one must add them."""
 
     def make_old(entries):
+        entries["manifest.json"] = json.dumps({**json.loads(entries["manifest.json"]), "format": 1}).encode()
         path = DATA_DIR / "old.db"
         path.write_bytes(entries["fastdocs.db"])
         db = sqlite3.connect(path)
@@ -293,3 +295,17 @@ def test_a_zip_with_two_folders_is_not_taken_for_a_backup(client, library):
             z.writestr("one/" + info.filename, source.read(info))
         z.writestr("two/holiday.jpg", b"x")
     assert check(client, out.getvalue()).status_code == 400
+
+
+# ---------- the reminder ----------
+
+def test_the_time_of_the_last_saved_backup_is_remembered(client):
+    backup.LAST_BACKUP.unlink(missing_ok=True)
+    assert client.get("/api/backup").json()["last_backup_at"] is None and client.get("/api/dashboard").json()["last_backup_at"] is None
+    make_backup(client)
+    assert client.get("/api/backup").json()["last_backup_at"] is None  # made, but the person may still have pressed Cancel
+    saved_at = client.post("/api/backup/saved").json()["last_backup_at"]
+    assert saved_at and client.get("/api/dashboard").json()["last_backup_at"] == saved_at
+    backup.LAST_BACKUP.write_text("[]", encoding="utf-8")  # damaged: as if there were none
+    assert client.get("/api/dashboard").json()["last_backup_at"] is None
+    backup.LAST_BACKUP.unlink()

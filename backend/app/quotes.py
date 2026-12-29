@@ -1,6 +1,7 @@
 """Price quotations (báo giá): unit price x quantity = total, VAT, and the finished sheet as Excel or PDF."""
 import json
 import re
+import threading
 from datetime import date
 from typing import Literal
 from urllib.parse import quote as urlquote
@@ -17,6 +18,7 @@ from .schemas import MAX_VND, Day, LongText, ProjectOut, TidyText, UTCDateTime
 from .textutil import xml_safe
 
 router = APIRouter(prefix="/api/quotes")
+_making_a_project = threading.Lock()  # two quick clicks must not make two projects
 
 DEFAULT_NOTES = (
     "This quotation includes 02 rounds of retouching & editing.\n"
@@ -167,19 +169,20 @@ def _description(data: dict) -> str:
 def create_project_from_quote(quote_id: int, db: Session = Depends(get_db)):
     """Start a project from a quotation. Asking again gives back the same project instead of a copy."""
     data = _out(_get(db, quote_id))
-    p = _project_of(db, quote_id)
-    if p is None:
-        name = data["project_name"] or data["customer_name"] or f"Quotation {data['quote_number']}".strip()
-        p = models.Project(
-            name=name[:200],
-            description=_description(data),
-            started_at=date.today(),
-            service_type=data["service_type"],
-            contract_value=min(data["grand"], MAX_VND),  # what the customer pays, VAT included
-            quote_id=quote_id,
-        )
-        db.add(p)
-        db.commit()
+    with _making_a_project:
+        p = _project_of(db, quote_id)
+        if p is None:
+            name = data["project_name"] or data["customer_name"] or f"Quotation {data['quote_number']}".strip()
+            p = models.Project(
+                name=name[:200],
+                description=_description(data),
+                started_at=date.today(),
+                service_type=data["service_type"],
+                contract_value=min(data["grand"], MAX_VND),  # what the customer pays, VAT included
+                quote_id=quote_id,
+            )
+            db.add(p)
+            db.commit()
     return ProjectOut.model_validate(p)
 
 

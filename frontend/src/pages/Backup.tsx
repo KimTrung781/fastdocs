@@ -3,6 +3,8 @@ import { api } from "../api";
 import { countsText, fmtBytes, fmtDateTime } from "../types";
 import type { BackupInfo } from "../types";
 import { ask } from "../ask";
+import { desktop, readyText } from "../desktop";
+import { useStillHere } from "../hooks";
 
 export default function Backup() {
   const [info, setInfo] = useState<BackupInfo | null>(null);
@@ -10,9 +12,17 @@ export default function Backup() {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const picker = useRef<HTMLInputElement>(null);
+  const stillHere = useStillHere();
 
   useEffect(() => {
-    api.backupInfo().then(setInfo).catch((e: Error) => setError(e.message));
+    const load = () => api.backupInfo().then(setInfo).catch((e: Error) => setError(e.message));
+    void load();
+    const saved = () => {
+      setDone("");
+      void load();
+    };
+    window.addEventListener("backup-saved", saved); // from SavedBar
+    return () => window.removeEventListener("backup-saved", saved);
   }, []);
 
   async function run(label: string, action: () => Promise<string>) {
@@ -32,12 +42,14 @@ export default function Backup() {
     run("Making the backup…", async () => {
       const made = await api.createBackup();
       api.saveBackup(made.file);
-      return `${made.file} (${fmtBytes(made.size)}) is ready: choose where to save it.`;
+      if (!desktop) void api.backupSaved(); // the desktop app reports it once the file has really been saved
+      return readyText(`The backup (${fmtBytes(made.size)})`);
     });
 
   const restore = (file: File) =>
     run("Checking the file…", async () => {
       const found = await api.checkBackup(file);
+      if (!stillHere.current) return ""; // no question about it on another page, which would go on showing the old data
       const now = await api.backupInfo(); // what is there at this moment
       setInfo(now);
       const sure = await ask(
@@ -76,6 +88,8 @@ export default function Backup() {
         {info && (
           <p className="muted" data-testid="now">
             In the app now: {countsText(info)} ({fmtBytes(info.size)}).
+            <br />
+            {info.last_backup_at ? `Last backup saved on ${fmtDateTime(info.last_backup_at)}.` : "No saved backup is known yet."}
           </p>
         )}
         <button className="btn btn-primary" disabled={!!busy} onClick={backUp}>

@@ -2,10 +2,15 @@ import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import DateField from "../components/DateField";
+import FormattedInput from "../components/FormattedInput";
 import ServiceTypeField from "../components/ServiceTypeField";
 import { amountOf as priceOf, asAmount, fmtVnd, lineTotal, todayIso, vatOf } from "../types";
 import type { Project, Quote, QuoteFields } from "../types";
 import { ask } from "../ask";
+import { wrongDay } from "../dates";
+import { readyText } from "../desktop";
+import { useAskBeforeLeaving, useStillHere } from "../hooks";
 
 /** Quantity and price are kept as typed text, so "12." or an empty box is possible while typing. */
 interface Row {
@@ -21,7 +26,7 @@ type Head = Omit<QuoteFields, "items" | "vat_rate">;
 let nextKey = 1;
 const row = (description = "", unit = "", qty = "", price = ""): Row => ({ key: nextKey++, description, unit, qty, price });
 
-const asPrice = (text: string) => asAmount(text, 9); // up to 999,999,999 per unit
+const asPrice = (text: string, pasted?: boolean) => asAmount(text, pasted, 9); // up to 999,999,999 per unit
 /** Quantity: digits with up to two decimals; a comma works as the decimal point too. */
 const asQty = (text: string) => /^\d{0,4}(\.\d{0,2})?/.exec(text.replace(",", ".").replace(/[^\d.]/g, ""))?.[0] ?? "";
 const asRate = (text: string) => /^\d{0,3}(\.\d{0,2})?/.exec(text.replace(",", ".").replace(/[^\d.]/g, ""))?.[0] ?? "";
@@ -52,10 +57,12 @@ export default function QuoteEditor() {
   const [words, setWords] = useState("");
   const [linked, setLinked] = useState<{ id: number; value: number } | null>(null); // the project made from this quotation
   const [projects, setProjects] = useState<Project[]>([]);
+  const [others, setOthers] = useState<{ id: number; number: string }[]>([]); // to notice a number used twice
   const [saved, setSaved] = useState(""); // what the server has, to know whether anything changed
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
+  const stillHere = useStillHere();
 
   const body = (h: Head, r: Row[], vat: string): QuoteFields => ({
     ...h,
@@ -76,6 +83,7 @@ export default function QuoteEditor() {
 
   useEffect(() => {
     api.listProjects().then(setProjects).catch(() => {}); // only used for suggestions
+    api.listQuotes().then((all) => setOthers(all.map((q) => ({ id: q.id, number: q.quote_number })))).catch(() => {});
     if (id !== null) {
       api.getQuote(id).then(show).catch((e: Error) => setError(e.message));
       return;
@@ -105,21 +113,8 @@ export default function QuoteEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Leaving through a link would throw away what was typed, so ask first.
   const unsaved = head !== null && JSON.stringify(body(head, rows, rate)) !== saved;
-  useEffect(() => {
-    if (!unsaved) return;
-    const guard = (e: MouseEvent) => {
-      const link = (e.target as Element).closest?.('a[href^="#/"]');
-      if (!link) return;
-      e.preventDefault(); // hold the click until the person has answered
-      e.stopPropagation();
-      const to = link.getAttribute("href")!.slice(1);
-      void ask("Leave without saving this quotation?", "Leave").then((leave) => leave && navigate(to));
-    };
-    document.addEventListener("click", guard, true);
-    return () => document.removeEventListener("click", guard, true);
-  }, [unsaved, navigate]);
+  useAskBeforeLeaving(unsaved, "Leave without saving this quotation?");
 
   if (!head)
     return (
@@ -138,6 +133,7 @@ export default function QuoteEditor() {
   const dirty = JSON.stringify(current) !== saved;
   const amount = current.items.reduce((sum, i) => sum + lineTotal(i), 0);
   const vat = vatOf(amount, current.vat_rate);
+  const usedTwice = head.quote_number.trim() !== "" && others.some((o) => o.id !== id && o.number === head.quote_number.trim());
 
   const set = (patch: Partial<Head>) => {
     setHead({ ...head, ...patch });
@@ -150,13 +146,15 @@ export default function QuoteEditor() {
 
   async function save(): Promise<number> {
     if (!head!.quote_date) throw new Error("Choose the quote date.");
+    const wrong = wrongDay({ "Quote date": head!.quote_date, "Valid date": head!.valid_date });
+    if (wrong) throw new Error(wrong);
     if (current.vat_rate > 100) throw new Error("VAT must be between 0 and 100 percent.");
     if (id !== null && !dirty) return id;
     const q = id === null ? await api.createQuote(current) : await api.updateQuote(id, current);
     show(q);
     if (id === null) {
       setId(q.id);
-      navigate(`/quotes/${q.id}`, { replace: true });
+      if (stillHere.current) navigate(`/quotes/${q.id}`, { replace: true });
     }
     return q.id;
   }
@@ -176,13 +174,13 @@ export default function QuoteEditor() {
 
   // Exporting saves first, so the file always matches what is on screen.
   const exportAs = (format: "xlsx" | "pdf") =>
-    run(async () => `${await api.downloadQuote(await save(), format)} is ready: choose where to save it.`);
+    run(async () => readyText(await api.downloadQuote(await save(), format)));
 
   // Saves first, so the project gets what is on screen.
   const createProject = () =>
     run(async () => {
       const project = await api.projectFromQuote(await save());
-      navigate(`/projects?open=${project.id}&tab=details`);
+      if (stillHere.current) navigate(`/projects?open=${project.id}&tab=details`);
       return "";
     });
 
@@ -220,14 +218,17 @@ export default function QuoteEditor() {
         {field("Customer name", "customer_name")}
         {field("Contact", "contact")}
         {field("Customer ID", "customer_id")}
-        {field("Quote number", "quote_number")}
+        <div className="field">
+          {field("Quote number", "quote_number")}
+          {usedTwice && <small className="warn">Another quotation has this number too.</small>}
+        </div>
         <label>
           Quote date
-          <input type="date" value={head.quote_date} onChange={(e) => set({ quote_date: e.target.value })} />
+          <DateField value={head.quote_date} onChange={(quote_date) => set({ quote_date })} />
         </label>
         <label>
           Valid date
-          <input type="date" min={head.quote_date} value={head.valid_date ?? ""} onChange={(e) => set({ valid_date: e.target.value })} />
+          <DateField min={head.quote_date} value={head.valid_date ?? ""} onChange={(valid_date) => set({ valid_date })} />
         </label>
         <label>
           Project
@@ -274,10 +275,25 @@ export default function QuoteEditor() {
                   <input aria-label={`Unit ${i + 1}`} maxLength={40} value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} />
                 </td>
                 <td>
-                  <input className="num" inputMode="decimal" aria-label={`Quantity ${i + 1}`} value={r.qty} onChange={(e) => setRow(r.key, { qty: asQty(e.target.value) })} />
+                  <FormattedInput
+                    className="num"
+                    inputMode="decimal"
+                    aria-label={`Quantity ${i + 1}`}
+                    format={asQty}
+                    typed={/[\d.,]/}
+                    value={r.qty}
+                    onChange={(qty) => setRow(r.key, { qty })}
+                  />
                 </td>
                 <td>
-                  <input className="num" inputMode="numeric" aria-label={`Unit price ${i + 1}`} value={r.price} onChange={(e) => setRow(r.key, { price: asPrice(e.target.value) })} />
+                  <FormattedInput
+                    className="num"
+                    inputMode="numeric"
+                    aria-label={`Unit price ${i + 1}`}
+                    format={asPrice}
+                    value={r.price}
+                    onChange={(price) => setRow(r.key, { price })}
+                  />
                 </td>
                 <td className="num" data-testid={`total-${i + 1}`}>
                   {fmtVnd(lineTotal(current.items[i]))}
@@ -301,7 +317,7 @@ export default function QuoteEditor() {
           <dd>{fmtVnd(amount)}</dd>
           <dt>
             VAT
-            <input aria-label="VAT percent" inputMode="decimal" value={rate} onChange={(e) => setRate(asRate(e.target.value))} />%
+            <FormattedInput aria-label="VAT percent" inputMode="decimal" format={asRate} typed={/[\d.,]/} value={rate} onChange={setRate} />%
           </dt>
           <dd>{fmtVnd(vat)}</dd>
           <dt className="grand">Grand total</dt>

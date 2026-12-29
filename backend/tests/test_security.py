@@ -78,3 +78,10 @@ def test_the_apps_pages_carry_a_content_security_policy(client):
     assert r.status_code == 200
     assert "default-src 'self'" in r.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+
+
+def test_answers_are_never_kept_by_the_browser(client, project):
+    """The number of a deleted document can be given to a new one: "Open original" would show the old file."""
+    d = client.post(f"/api/projects/{project['id']}/documents", data={"slot": "1"}, files={"file": ("a.png", b"x")}).json()
+    for path in ("/api/projects", f"/api/documents/{d['id']}/file"):
+        assert client.get(path).headers["cache-control"] == "no-store"

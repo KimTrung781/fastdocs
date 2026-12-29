@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import app from "../package.json";
 
 const API = "http://127.0.0.1:8765";
 const DEV_PAGE_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"];
@@ -8,6 +9,7 @@ const DEV_PAGE_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"];
 // In production, the backend serves the built files itself, so there is no proxy.
 export default defineConfig({
   plugins: [react()],
+  define: { __APP_VERSION__: JSON.stringify(app.version) },
   // Inline PostCSS config (we use plain CSS): stops Vite from picking up a stray
   // postcss.config.js from a parent folder such as the user's home directory.
   css: { postcss: { plugins: [] } },

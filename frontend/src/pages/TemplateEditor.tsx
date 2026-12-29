@@ -103,8 +103,12 @@ export default function TemplateEditor() {
         ))}
       </div>
 
-      <div className="tab-body" role="tabpanel">
-        {tab === "fields" ? <FieldsTab tpl={tpl} onChange={setTpl} /> : <GenerateTab tpl={tpl} />}
+      {/* both are kept, so that a look at the other tab does not empty the form */}
+      <div className="tab-body" role="tabpanel" hidden={tab !== "fields"}>
+        <FieldsTab tpl={tpl} onChange={setTpl} />
+      </div>
+      <div className="tab-body" role="tabpanel" hidden={tab !== "generate"}>
+        <GenerateTab tpl={tpl} />
       </div>
     </div>
   );

@@ -1,4 +1,6 @@
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from sqlalchemy import create_engine, event, inspect, text
@@ -33,6 +35,12 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 class Base(DeclarativeBase):
     pass
+
+
+def copy_database(source: Path, target: Path) -> None:
+    """A consistent copy of a database, also safe while it is in use."""
+    with closing(sqlite3.connect(source, timeout=15)) as a, closing(sqlite3.connect(target, timeout=15)) as b:
+        a.backup(b)
 
 
 def get_db():
@@ -80,6 +88,9 @@ def ensure_columns() -> None:
 
 def prepare_database() -> None:
     """Make the tables, or bring an older database up to date. The models must have been imported."""
+    from .template_upgrade import upgrade_templates
+
     Base.metadata.create_all(engine)
     ensure_columns()
     migrate_project_data()
+    upgrade_templates()

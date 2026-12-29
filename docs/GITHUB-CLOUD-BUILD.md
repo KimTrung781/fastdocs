@@ -54,7 +54,8 @@ git push
 ```
 
 GitHub builds whatever is in the repository, not what is on your PC: **push before you press the button.** Afterwards,
-check on github.com that `build/constraints.txt` is there and that the latest commit shows today's date.
+check on github.com that the latest commit shows today's date. To know which version somebody has: it is in the name of
+the installer and at the bottom left of the app.
 
 ## 5. Press the button
 On the repository page open the **Actions** tab. If GitHub asks, click "I understand my workflows, go ahead and enable

@@ -1,5 +1,5 @@
 @echo off
-rem Double-click this file to build the WiWiPhotography installer (needs Python 3.9+ and Node.js 20+ on this PC).
+rem Double-click this file to build the WiWiPhotography installer (needs Python 3.9+ and Node.js 22+ on this PC).
 rem Options can be added after it in a Command Prompt, for example:  build\build-installer.bat --from stage
 setlocal
 cd /d "%~dp0.."

@@ -1,6 +1,8 @@
+import errno
 import logging
 import mimetypes
 import os
+import threading
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,8 +20,10 @@ router = APIRouter(prefix="/api")
 log = logging.getLogger("fastdocs.documents")
 
 DOC_SLOTS = 10
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_NAME = 150  # characters of an uploaded file's name that are kept
+DISK_FULL = "This computer's disk is full. Free some space and try again."
+_filling_a_place = threading.Lock()  # two files sent to the same place at once must not both end up in it
 
 
 def _project(db: Session, project_id: int) -> models.Project:
@@ -44,6 +48,19 @@ def remove_document(db: Session, doc: models.Document) -> None:
         except OSError:  # held open by a virus scanner, say: a left-over file must not stop the deletion
             log.warning("Could not delete %s", doc.file_path, exc_info=True)
     db.delete(doc)
+
+
+def too_large() -> str:
+    return f"This file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, the most that can be added. Save a smaller copy and add that one."
+
+
+def unsupported(name: str) -> str:
+    """Why this kind of file is refused, and what to do instead."""
+    ext = Path(name).suffix.lower()
+    if ext in (".doc", ".rtf", ".odt"):
+        return f"{ext} files can't be read. Open the file in Word, choose Save As, pick Word document (.docx), and use that one."
+    kinds = "Use a PDF, a Word file (.docx) or a picture (JPG, PNG, HEIC, TIFF, WebP, BMP)."
+    return f"{ext} files can't be read. {kinds}" if ext else f"This file's name has no ending such as .pdf, so its kind is unknown. {kinds}"
 
 
 def short_name(name: str) -> str:
@@ -77,7 +94,7 @@ def upload_document(
     original = short_name(nfc(os.path.basename((file.filename or "").replace("\\", "/")) or "document"))
     ext = Path(original).suffix.lower()
     if ext not in ALLOWED_EXT:
-        raise HTTPException(400, f"Unsupported file type {ext or '(none)'}. Use: {', '.join(sorted(ALLOWED_EXT))}")
+        raise HTTPException(400, unsupported(original))
 
     folder = FILES_DIR / str(project_id)
     folder.mkdir(parents=True, exist_ok=True)
@@ -88,29 +105,34 @@ def upload_document(
             while chunk := file.file.read(1 << 20):
                 size += len(chunk)
                 if size > MAX_UPLOAD_BYTES:
-                    raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+                    raise HTTPException(413, too_large())
                 out.write(chunk)
-    except HTTPException:
-        (folder / stored).unlink(missing_ok=True)
+        if size == 0:
+            raise HTTPException(400, "This file is empty (0 KB). If it is kept in Google Drive or OneDrive, open it once so that it is downloaded, then add it again.")
+    except Exception as e:
+        (folder / stored).unlink(missing_ok=True)  # not half a file
+        if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            raise HTTPException(507, DISK_FULL) from e
         raise
 
-    existing = db.scalar(
-        select(models.Document).where(models.Document.project_id == project_id, models.Document.slot == slot)
-    )
-    if existing:  # replacing: the old file and its parameters go
-        remove_document(db, existing)
-    doc = models.Document(
-        project_id=project_id,
-        slot=slot,
-        title=original,
-        doc_type=nfc(doc_type).strip()[:80],
-        file_name=original,
-        file_path=f"{project_id}/{stored}",
-        status="queued",
-    )
-    db.add(doc)
-    _touch(db, project_id)
-    db.commit()
+    with _filling_a_place:
+        existing = db.scalars(
+            select(models.Document).where(models.Document.project_id == project_id, models.Document.slot == slot)
+        ).all()
+        for old in existing:  # replacing: the old file and its parameters go
+            remove_document(db, old)
+        doc = models.Document(
+            project_id=project_id,
+            slot=slot,
+            title=original,
+            doc_type=nfc(doc_type).strip()[:80],
+            file_name=original,
+            file_path=f"{project_id}/{stored}",
+            status="queued",
+        )
+        db.add(doc)
+        _touch(db, project_id)
+        db.commit()
     jobs.enqueue(doc.id)
     return schemas.DocumentOut.model_validate(doc)
 
@@ -186,8 +208,8 @@ def create_param(project_id: int, body: schemas.ParamIn, db: Session = Depends(g
     p = models.Param(
         project_id=project_id,
         document_id=body.document_id,
-        key=nfc(body.key).strip(),
-        value=nfc(body.value),
+        key=body.key,
+        value=body.value,
         origin="manual",
         edited=True,
     )
@@ -202,9 +224,7 @@ def update_param(param_id: int, body: schemas.ParamPatch, db: Session = Depends(
     p = db.get(models.Param, param_id)
     if p is None:
         raise HTTPException(404, "Parameter not found")
-    changes = {k: nfc(v) for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
-    if "key" in changes:
-        changes["key"] = changes["key"].strip()
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     for k, v in changes.items():
         setattr(p, k, v)
     if changes:

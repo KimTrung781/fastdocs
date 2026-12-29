@@ -1,5 +1,5 @@
 // Electron shell for WiWiPhotography: starts the Python backend, shows a window on it, and looks after both.
-const { app, BrowserWindow, dialog, net, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, screen, session, shell } = require("electron");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -9,13 +9,19 @@ const path = require("node:path");
 const DEV = process.env.FASTDOCS_DEV === "1"; // `npm run dev` starts the API (8765) and Vite (5173) itself
 const NO_DIALOGS = process.env.FASTDOCS_NO_DIALOGS === "1"; // automated tests: print and exit instead of showing dialogs
 const ICON = path.join(__dirname, "..", "build", "icon.png");
-const START_TIMEOUT_MS = 90_000;
+const START_TIMEOUT_MS = 180_000; // an old computer whose virus scanner sees all these files for the first time is slow
 const FILE_ROUTE = /^\/api\/documents\/\d+\/file$/;
+
+// The app only ever talks to its own backend on this computer, and must keep working without the internet. The browser
+// inside Electron would still go online by itself (for a spelling dictionary, at the first start), so it may not.
+app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost");
+app.commandLine.appendSwitch("no-proxy-server");
 
 let win = null;
 let backend = null;
 let quitting = false;
 let pageOrigin = "";
+let lastPageCrash = 0;
 
 // ---------- logging ----------
 
@@ -100,7 +106,15 @@ function startBackend(port, log, envOverrides = {}) {
     cwd,
     windowsHide: true, // no console window flashing up on Windows
     stdio: ["ignore", log.fd, log.fd],
-    env: { ...baseEnv(), ...env, ...envOverrides, FASTDOCS_DATA_DIR: app.getPath("userData"), PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+    env: {
+      ...baseEnv(),
+      ...env,
+      ...envOverrides,
+      FASTDOCS_DATA_DIR: app.getPath("userData"),
+      FASTDOCS_APP_PID: String(process.pid), // it stops when this app ends, even in a crash (lifeline.py)
+      PYTHONUTF8: "1",
+      PYTHONIOENCODING: "utf-8",
+    },
   });
   const exited = new Promise((resolve) => {
     child.once("error", (error) => resolve({ error }));
@@ -137,9 +151,14 @@ function healthy(port) {
 
 async function waitUntilReady(port, exited, cmd) {
   const never = new Promise(() => {});
-  const deadline = Date.now() + START_TIMEOUT_MS;
-  while (Date.now() < deadline) {
+  const started = Date.now();
+  let reassured = false;
+  while (Date.now() < started + START_TIMEOUT_MS) {
     if (await healthy(port)) return;
+    if (!reassured && Date.now() > started + 10_000) {
+      reassured = true;
+      showOnSplash("Starting… The first time can take a few minutes.");
+    }
     const early = await Promise.race([(exited || never).then((info) => ({ info })), new Promise((r) => setTimeout(() => r(null), 300))]);
     if (early) throw new Error(describeExit(early.info, cmd));
   }
@@ -180,7 +199,7 @@ async function prepareModelCache() {
   const target = path.join(app.getPath("userData"), "paddlex");
   const marker = path.join(target, `.copied-${app.getVersion()}`);
   if (!fs.existsSync(marker)) {
-    await win?.webContents.executeJavaScript("document.body && (document.body.lastElementChild.lastElementChild.textContent = 'Preparing WiWiPhotography for the first time…')").catch(() => {});
+    showOnSplash("Preparing WiWiPhotography for the first time…");
     fs.rmSync(target, { recursive: true, force: true });
     await fs.promises.cp(source, target, { recursive: true });
     fs.writeFileSync(marker, "ok");
@@ -209,22 +228,176 @@ const SPLASH =
 <div style="height:48px;background:#17541f;color:#fff;display:flex;align-items:center;padding:0 20px;font-weight:600">WiWiPhotography</div>
 <div style="display:flex;height:calc(100vh - 48px);align-items:center;justify-content:center;color:#66756d">Starting…</div></body>`);
 
+function showOnSplash(text) {
+  win?.webContents.executeJavaScript(`document.body.lastElementChild.textContent = ${JSON.stringify(text)}`).catch(() => {});
+}
+
+/** A question before something is lost. True when the person wants to close all the same. */
+function closeAnyway(message, detail, yes) {
+  if (NO_DIALOGS) return true;
+  const options = { type: "question", title: "WiWiPhotography", message, detail, buttons: ["Go back", yes], defaultId: 0, cancelId: 0, noLink: true };
+  return dialog.showMessageBoxSync(win, options) === 1;
+}
+
+/** Whether the window filled the screen the last time. */
+const windowNote = () => path.join(app.getPath("userData"), "window.json");
+
+function wasMaximized() {
+  try {
+    return JSON.parse(fs.readFileSync(windowNote(), "utf8")).maximized === true;
+  } catch {
+    return false; // first start
+  }
+}
+
 function createWindow() {
+  // On a small laptop (or with large text set in Windows) 1280 x 800 does not fit, and the buttons at the bottom of
+  // the window would be out of reach.
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 900,
-    minHeight: 600,
+    width: Math.min(1280, width),
+    height: Math.min(800, height),
+    minWidth: Math.min(900, width),
+    minHeight: Math.min(560, height),
     autoHideMenuBar: true,
     title: "WiWiPhotography",
     icon: ICON,
     backgroundColor: "#f5f6f4",
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, "preload.js"),
+      spellcheck: false, // it would underline every Vietnamese word in red
+    },
+  });
+  if (width < 1360 || height < 840 || wasMaximized()) win.maximize();
+  win.on("close", (event) => {
+    if (beingSaved.size > 0) {
+      if (!closeAnyway("Close while a file is still being saved?", "The file will then be missing from the place you chose.", "Close anyway")) {
+        event.preventDefault();
+        quitting = false;
+        return;
+      }
+      for (const item of beingSaved) item.cancel();
+    }
+    try {
+      fs.writeFileSync(windowNote(), JSON.stringify({ maximized: win.isMaximized() }));
+    } catch {
+      /* only a convenience */
+    }
   });
   win.on("closed", () => {
     win = null;
   });
+  win.webContents.on("will-prevent-unload", (event) => {
+    // The page still has something unsaved (useAskBeforeClosing in frontend/src/hooks.ts).
+    if (closeAnyway("Close without saving?", "Something you typed has not been saved yet.", "Close without saving")) {
+      event.preventDefault(); // that is: do not let the page prevent it
+    } else quitting = false;
+  });
+  win.webContents.on("render-process-gone", (_event, { reason }) => {
+    // Without this the window would stay empty. What was saved is safe: the backend is a process of its own.
+    if (quitting || !pageOrigin || reason === "clean-exit") return;
+    console.error(`The page stopped: ${reason}`);
+    const again = Date.now() - lastPageCrash < 60_000;
+    lastPageCrash = Date.now();
+    if (again) shutdown(6, "WiWiPhotography stopped", "The window stopped working twice in a row. Open WiWiPhotography again; what you saved is safe.");
+    else win?.loadURL(pageOrigin).catch(() => {});
+  });
+  win.webContents.on("context-menu", (_event, { isEditable, selectionText, editFlags }) => {
+    // Electron has no right-click menu of its own, and for many people that is the way to paste.
+    const items = [];
+    if (isEditable) items.push({ role: "undo", enabled: editFlags.canUndo }, { type: "separator" }, { role: "cut", enabled: editFlags.canCut });
+    if (isEditable || selectionText.trim()) items.push({ role: "copy", enabled: editFlags.canCopy });
+    if (isEditable) items.push({ role: "paste", enabled: editFlags.canPaste }, { type: "separator" }, { role: "selectAll" });
+    if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.loadURL(SPLASH);
+}
+
+/** Electron's standard menu has keys that throw away what was typed: Ctrl+R (load again) and Ctrl+W (close). */
+function setMenu() {
+  const mac = process.platform === "darwin";
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(mac ? [{ role: "appMenu" }] : []),
+      { role: "editMenu" }, // on a Mac, copy and paste only work with this menu present
+      {
+        label: "View",
+        submenu: [
+          { role: "resetZoom" },
+          { role: "zoomIn" },
+          { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false }, // the same key without Shift
+          { role: "zoomOut" },
+          // not on Windows: F11 is easily hit by accident, and then the button to close the app is gone
+          ...(mac ? [{ type: "separator" }, { role: "togglefullscreen" }] : []),
+        ],
+      },
+      ...(mac ? [{ role: "windowMenu" }] : []),
+    ]),
+  );
+}
+
+// ---------- files the person saves ----------
+
+const savedFiles = new Map(); // number -> path: the page can only open what was saved here
+const beingSaved = new Set(); // Electron's download items
+
+/**
+ * Remove what a save that did not work has left behind: half a backup on a USB drive looks like a good one.
+ * An older file of the same name that could not be replaced (it is open in Excel, say) must stay.
+ */
+function removeHalfFile(file, since) {
+  try {
+    if (fs.statSync(file).mtimeMs >= since - 2000) fs.rmSync(file); // USB drives keep the time only to 2 seconds
+  } catch {
+    // nothing is there, or the drive itself is gone
+  }
+}
+
+/**
+ * Electron says nothing while a file is being written, nor when that is finished or did not work. The page shows all
+ * three (SavedBar.tsx).
+ */
+function watchDownloads() {
+  session.defaultSession.on("will-download", (_event, item) => {
+    const since = Date.now();
+    let gaveUp = false;
+    item.on("updated", (_updated, state) => {
+      const file = item.getSavePath();
+      if (!file) return; // the "save as" window is still open
+      if (state === "interrupted") {
+        // The drive is full, for one. Electron would now wait for someone to say "go on", without telling anyone.
+        gaveUp = true;
+        setImmediate(() => item.cancel());
+        return;
+      }
+      beingSaved.add(item);
+      const total = item.getTotalBytes();
+      win?.webContents.send("saving", { name: path.basename(file), percent: total ? Math.floor((100 * item.getReceivedBytes()) / total) : 0 });
+    });
+    item.once("done", (_done, state) => {
+      beingSaved.delete(item);
+      const file = item.getSavePath();
+      if (state !== "completed" && file) removeHalfFile(file, since);
+      if (state === "cancelled" && !gaveUp) return; // they closed the "save as" window, or the app
+      const folder = path.dirname(file);
+      const id = savedFiles.size + 1;
+      savedFiles.set(id, file);
+      if (state !== "completed") console.error(`Saving ${file} failed: ${state}`);
+      win?.webContents.send("saved", { ok: state === "completed", name: path.basename(file), folder: path.basename(folder) || folder, id });
+    });
+  });
+  ipcMain.handle("open-saved", async (_event, id, how) => {
+    const file = savedFiles.get(id);
+    if (!file || !fs.existsSync(file)) return "That file is no longer there.";
+    if (how === "folder") {
+      shell.showItemInFolder(file);
+      return "";
+    }
+    return (await shell.openPath(file)) ? "No program on this computer can open this kind of file." : "";
+  });
 }
 
 const EXTENSION_BY_TYPE = {
@@ -235,6 +408,8 @@ const EXTENSION_BY_TYPE = {
   "image/bmp": ".bmp",
   "image/tiff": ".tif",
   "image/webp": ".webp",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
 };
 
 /** The file name from a Content-Disposition header, in either form the server may use. */
@@ -263,11 +438,16 @@ function clearOpenedCopies() {
   }
 }
 
+const justOpened = new Set(); // Word takes a while to appear, and a double-click must not open two copies
+
 /** "Open original": fetch the file and hand it to the person's own program (Word, a PDF viewer, ...). */
 async function openOriginal(url) {
+  if (justOpened.has(url)) return;
+  justOpened.add(url);
+  setTimeout(() => justOpened.delete(url), 3000);
   try {
     const res = await net.fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
     let name = filenameFrom(res.headers.get("content-disposition") || "") || "document";
     const type = (res.headers.get("content-type") || "").split(";")[0].trim();
     if (!path.extname(name)) name += EXTENSION_BY_TYPE[type] || ""; // without an extension nothing can open it
@@ -276,8 +456,14 @@ async function openOriginal(url) {
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${Date.now()}-${name}`);
     fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    // Read-only, because this is a copy that is thrown away later: Word then offers "Save As" instead of letting
+    // someone work on it and lose everything.
+    fs.chmodSync(file, 0o444);
     const problem = await shell.openPath(file);
-    if (problem) console.error(`Could not open ${file}: ${problem}`);
+    if (problem) {
+      console.error(`Could not open ${file}: ${problem}`);
+      throw new Error("no program on this computer can open this kind of file.");
+    }
   } catch (err) {
     console.error("Open original failed:", err);
     if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", `The original could not be opened: ${err.message}`);
@@ -333,6 +519,8 @@ function adoptOldData() {
 async function main() {
   clearOpenedCopies();
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  setMenu();
+  watchDownloads();
   createWindow();
 
   const log = openLog();
@@ -360,7 +548,12 @@ async function main() {
 
   if (!win) return; // closed while starting
   guardNavigation(win.webContents);
-  await win.loadURL(webUrl);
+  try {
+    await win.loadURL(webUrl);
+    win?.webContents.navigationHistory.clear(); // there must be no way "back" to the "Starting…" page
+  } catch (err) {
+    if (win && !quitting) throw err; // otherwise it was only closed at this very moment
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {

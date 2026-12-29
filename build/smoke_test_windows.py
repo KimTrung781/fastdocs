@@ -85,6 +85,17 @@ def app_url(seconds: int = 120) -> str | None:
     return None
 
 
+def is_gone(url: str, seconds: int = 15) -> bool:
+    """The backend must stop with the app: left behind, it would keep the files a newer version has to replace."""
+    for _ in range(seconds):
+        try:
+            call(url + "api/health")
+        except OSError:
+            return True
+        time.sleep(1)
+    return False
+
+
 def try_step(what: str, step) -> None:
     try:
         check(bool(step()), what)
@@ -170,6 +181,12 @@ def main() -> int:
         check=True, timeout=300,
     )
 
+    run = subprocess.run(
+        [str(moved / "python" / "python.exe"), "-s", "-c", "import pi_heif; print(pi_heif.libheif_version())"],
+        capture_output=True, text=True, timeout=120,
+    )
+    check(run.returncode == 0, "iPhone photos (.heic) can be opened", run.stderr[-300:])
+
     data = scratch / "Dữ liệu của Phương"
     env = {**os.environ, "FASTDOCS_NO_DIALOGS": "1"}
     app = subprocess.Popen([str(exe), f"--remote-debugging-port={DEBUG_PORT}", f"--user-data-dir={data}"], env=env)
@@ -177,6 +194,9 @@ def main() -> int:
         url = app_url()
         if check(url is not None, "the app opens its window and starts its backend"):
             use_the_app(url, picture.read_bytes())
+            # as "End task" in Task Manager does: only the app itself, without giving it time to tidy up
+            subprocess.run(["taskkill", "/F", "/PID", str(app.pid)], capture_output=True)
+            check(is_gone(url), "nothing stays behind when the app is killed")
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(app.pid)], capture_output=True)
 

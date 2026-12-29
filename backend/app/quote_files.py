@@ -1,5 +1,10 @@
 """Draws a quotation in WiWi Phuong Photography's own layout, as an Excel workbook or a PDF."""
 import io
+import logging
+import os
+import unicodedata
+from functools import lru_cache
+from itertools import groupby
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -12,6 +17,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Table
 
+log = logging.getLogger("fastdocs.quotes")
 ASSETS = Path(__file__).parent / "assets"
 LOGO = ASSETS / "quote-logo.png"  # 855 x 193 px
 MIME = {
@@ -179,6 +185,59 @@ def _fonts() -> None:
             pdfmetrics.registerFont(TTFont(name, ASSETS / f"LiberationSerif-{file}.ttf"))
 
 
+# Our own font has Vietnamese, Greek and Cyrillic letters. For any other (a Korean or Japanese customer's name, a
+# star in the notes) the computer's fonts are used. Windows and macOS always have these; the first one with the
+# letter is taken.
+_WINDOWS_FONTS = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+OTHER_FONTS = [
+    *(_WINDOWS_FONTS / name for name in ("malgun.ttf", "msgothic.ttc", "msyh.ttc", "simsun.ttc", "LeelawUI.ttf", "seguisym.ttf")),
+    Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
+    Path("/Library/Fonts/Arial Unicode.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+]
+
+
+@lru_cache(maxsize=None)
+def _other_font(path: Path) -> str | None:
+    """Make a font of the computer available; its name, or None when it is not there or not of a usable kind."""
+    if not path.is_file():
+        return None
+    name = f"Other-{path.stem}"
+    try:
+        pdfmetrics.registerFont(TTFont(name, str(path)))
+    except Exception:  # noqa: BLE001 - an odd font file must not stop the quotation
+        log.warning("The font %s cannot be used", path, exc_info=True)
+        return None
+    return name
+
+
+def _font_for(letter: str, own: str) -> str | None:
+    """The font to print a letter with; None when no font has it."""
+    if ord(letter) in pdfmetrics.getFont(own).face.charToGlyph:
+        return own
+    for path in OTHER_FONTS:
+        name = _other_font(path)
+        if name and ord(letter) in pdfmetrics.getFont(name).face.charToGlyph:
+            return name
+    return None
+
+
+def _markup(value: str, own: str) -> str:
+    """The text as reportlab wants it, with the font named wherever another one is needed."""
+    letters = []
+    for ch in unicodedata.normalize("NFC", value):
+        font = own if ch.isspace() else _font_for(ch, own)
+        if font:
+            letters.append((font, ch))
+        elif unicodedata.category(ch)[0] in "LN":  # a letter nobody can print must not vanish without a trace
+            letters.append((own, "?"))
+    parts = []
+    for font, group in groupby(letters, key=lambda pair: pair[0]):
+        piece = escape("".join(ch for _, ch in group))
+        parts.append(piece if font == own else f'<font name="{font}">{piece}</font>')
+    return "".join(parts)
+
+
 def build_pdf(q: dict) -> bytes:
     _fonts()
     width = 496
@@ -188,7 +247,7 @@ def build_pdf(q: dict) -> bytes:
     def text(value, font="Quote", size=9, align=0, color=ink):
         # splitLongWords keeps an unbroken string (a link, say) inside its cell
         style = ParagraphStyle("x", fontName=font, fontSize=size, leading=size * 1.25, alignment=align, textColor=color, splitLongWords=1)
-        return Paragraph(escape(str(value)), style)
+        return Paragraph(_markup(str(value), font), style)
 
     def block(rows, widths, extra=(), heights=None, **kw):
         """Every part of the sheet is a full-width table whose sides together make the outer frame."""

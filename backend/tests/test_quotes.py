@@ -1,5 +1,7 @@
 """Quotations: unit price x quantity = total, VAT, words, and the Excel / PDF files."""
 import io
+import threading
+from pathlib import Path
 
 import pypdfium2
 import pytest
@@ -172,3 +174,60 @@ def test_an_absurdly_large_quotation_still_makes_an_editable_project(client, mak
         assert client.patch(f"/api/projects/{p['id']}", json={"contract_value": p["contract_value"]}).status_code == 200
     finally:
         client.delete(f"/api/projects/{p['id']}")
+
+
+# ---------- customers from other countries ----------
+
+def some_font_with(letters: str) -> Path | None:
+    """A font on this computer that has these letters, as any Windows PC and Mac has."""
+    from app import quote_files
+
+    folders = ("/usr/share/fonts", "/System/Library/Fonts", "C:/Windows/Fonts")
+    for path in (p for folder in folders for p in Path(folder).rglob("*.tt[fc]")):
+        name = quote_files._other_font(path)
+        if name and all(ord(ch) in quote_files.pdfmetrics.getFont(name).face.charToGlyph for ch in letters):
+            return path
+    return None
+
+
+@pytest.mark.parametrize("name", ["山田太郎", "김민수", "王小明"], ids=["Japanese", "Korean", "Chinese"])
+def test_a_foreign_customers_name_is_printed(client, make, monkeypatch, name):
+    from app import quote_files
+
+    font = some_font_with(name)
+    if font is None:
+        pytest.skip("no font for this language here")
+    monkeypatch.setattr(quote_files, "OTHER_FONTS", [font])
+    q = make(customer_name=f"{name} (Đà Nẵng) <A&B>")
+    _, text = pdf_text(client.get(f"/api/quotes/{q['id']}/export?format=pdf").content)
+    assert f"{name} (Đà Nẵng) <A&B>" in text.replace("\r", "").replace("\n", " ")
+
+
+def test_letters_no_font_has_leave_a_trace_and_pictures_do_not(client, make, monkeypatch):
+    from app import quote_files
+
+    monkeypatch.setattr(quote_files, "OTHER_FONTS", [])
+    q = make(customer_name="김민수 Kim", project_name="Cưới 📸 Hội An")
+    _, text = pdf_text(client.get(f"/api/quotes/{q['id']}/export?format=pdf").content)
+    assert "??? Kim" in text and "Hội An" in text and "?" not in text.split("PROJECT")[1].split("ESTIMATED")[0]
+
+
+def test_a_damaged_font_file_does_not_stop_the_quotation(client, make, monkeypatch, tmp_path):
+    from app import quote_files
+
+    (tmp_path / "bad.ttf").write_bytes(b"not a font")
+    monkeypatch.setattr(quote_files, "OTHER_FONTS", [tmp_path / "bad.ttf", tmp_path / "missing.ttf"])
+    q = make(customer_name="김민수")
+    assert client.get(f"/api/quotes/{q['id']}/export?format=pdf").content.startswith(b"%PDF")
+
+
+def test_many_quick_clicks_make_one_project(client, make):
+    q, ids = make(customer_name="Lan"), []
+    clicks = [threading.Thread(target=lambda: ids.append(client.post(f"/api/quotes/{q['id']}/project").json()["id"])) for _ in range(8)]
+    [c.start() for c in clicks]
+    [c.join() for c in clicks]
+    try:
+        assert len(ids) == 8 and len(set(ids)) == 1
+    finally:
+        for i in set(ids):
+            client.delete(f"/api/projects/{i}")

@@ -1,7 +1,7 @@
 import io
 import json
+import logging
 import os
-import re
 import tempfile
 from pathlib import Path
 from urllib.parse import quote
@@ -13,16 +13,22 @@ from sqlalchemy.orm import Session
 
 from . import docx_tools, extract, jobs, models, schemas
 from .db import FILES_DIR, get_db
-from .documents import MAX_UPLOAD_BYTES
+from .documents import MAX_UPLOAD_BYTES, too_large, unsupported
+from .textutil import file_stem
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("fastdocs.templates")
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEMPLATES_DIR = FILES_DIR / "templates"
 
 
 def _path(t: models.Template) -> Path:
-    return FILES_DIR / t.file_path
+    """The template's Word file."""
+    path = FILES_DIR / t.file_path
+    if not path.is_file():
+        raise HTTPException(404, "This template's Word file is missing. Delete the template and create it again.")
+    return path
 
 
 def _template(db: Session, template_id: int) -> models.Template:
@@ -96,10 +102,10 @@ def create_template(
     original = os.path.basename((file.filename or "").replace("\\", "/")) or "template"
     ext = Path(original).suffix.lower()
     if ext not in extract.ALLOWED_EXT:
-        raise HTTPException(400, f"Unsupported file type {ext or '(none)'}. Use: {', '.join(sorted(extract.ALLOWED_EXT))}")
+        raise HTTPException(400, unsupported(original))
     data = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+        raise HTTPException(413, too_large())
 
     kind = "docx" if ext == ".docx" else "pdf" if ext == ".pdf" else "image"
     if kind == "docx":
@@ -119,12 +125,17 @@ def create_template(
     db.flush()  # we need the id for the file name
     TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
     t.file_path = f"templates/{t.id}.docx"
-    _path(t).write_bytes(docx_bytes)
-    for i, s in enumerate(docx_tools.suggest_fields(_path(t))):
-        t.fields.append(
-            models.TemplateField(name=s["name"], sample_value=s["sample_value"], spots=json.dumps(s["spots"]), position=i)
-        )
-    db.commit()
+    stored = FILES_DIR / t.file_path
+    try:
+        stored.write_bytes(docx_bytes)
+        for i, s in enumerate(docx_tools.suggest_fields(stored)):
+            t.fields.append(
+                models.TemplateField(name=s["name"], sample_value=s["sample_value"], spots=json.dumps(s["spots"]), position=i)
+            )
+        db.commit()
+    except Exception:
+        stored.unlink(missing_ok=True)  # nothing would point to it
+        raise
     return _detail(t)
 
 
@@ -146,9 +157,13 @@ def update_template(template_id: int, body: schemas.TemplatePatch, db: Session =
 @router.delete("/templates/{template_id}", status_code=204)
 def delete_template(template_id: int, db: Session = Depends(get_db)):
     t = _template(db, template_id)
-    _path(t).unlink(missing_ok=True)
+    file = FILES_DIR / t.file_path
     db.delete(t)
     db.commit()
+    try:
+        file.unlink(missing_ok=True)
+    except OSError:  # held open by a virus scanner, say: a left-over file must not stop the deletion
+        log.warning("Could not delete %s", file, exc_info=True)
     return Response(status_code=204)
 
 
@@ -162,6 +177,9 @@ def template_preview(template_id: int, db: Session = Depends(get_db)):
 @router.post("/templates/{template_id}/fields", response_model=schemas.TemplateDetail, status_code=201)
 def add_field(template_id: int, body: schemas.FieldIn, db: Session = Depends(get_db)):
     t = _template(db, template_id)
+    name = docx_tools.nfc(body.name).strip()
+    if not name:
+        raise HTTPException(400, "Give the field a name.")
     text = docx_tools.paragraph_text_at(_path(t), body.p)
     if text is None:
         raise HTTPException(400, "That paragraph does not exist")
@@ -172,16 +190,13 @@ def add_field(template_id: int, body: schemas.FieldIn, db: Session = Depends(get
         raise HTTPException(400, "Select some text first")
     needle = text[start:end]
 
-    spots = [{"p": body.p, "s": start, "e": end}]
-    if body.scope == "all":
-        spots = docx_tools.find_all(_path(t), needle)
-    existing = [(f, sp) for f in t.fields for sp in json.loads(f.spots)]
     chosen = {"p": body.p, "s": start, "e": end}
+    spots = docx_tools.find_all(_path(t), needle, chosen) if body.scope == "all" else [chosen]
+    existing = [(f, sp) for f in t.fields for sp in json.loads(f.spots)]
     if any(docx_tools.overlaps(chosen, sp) for _, sp in existing):
         raise HTTPException(409, "That text is already part of a field")
     spots = [sp for sp in spots if not any(docx_tools.overlaps(sp, other) for _, other in existing)]
 
-    name = docx_tools.nfc(body.name).strip()
     field = _name_taken(t, name)
     if field:  # same name: this is one more place for the same field
         field.spots = json.dumps(json.loads(field.spots) + spots)
@@ -222,8 +237,8 @@ def delete_field(field_id: int, db: Session = Depends(get_db)):
 # ---------- generate ----------
 
 def _safe_filename(name: str, fallback: str) -> str:
-    cleaned = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", docx_tools.nfc(name))).strip(" .") or fallback
-    return cleaned if cleaned.lower().endswith(".docx") else f"{cleaned}.docx"
+    name = name.strip()
+    return file_stem(name[:-5] if name.lower().endswith(".docx") else name, fallback) + ".docx"
 
 
 @router.post("/templates/{template_id}/generate")

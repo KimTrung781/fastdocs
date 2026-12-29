@@ -4,6 +4,8 @@ import type { FormEvent } from "react";
 import { api } from "../api";
 import { LOW_CONFIDENCE } from "../types";
 import type { Param, Project } from "../types";
+import { ask } from "../ask";
+import { useAskBeforeClosing } from "../hooks";
 
 interface RowProps {
   param: Param;
@@ -21,24 +23,26 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
     setValue(param.value);
   }, [param.key, param.value]);
 
+  useAskBeforeClosing(key !== param.key || value !== param.value);
+
   const unsure =
     param.origin === "scan" && !param.edited && param.confidence !== null && param.confidence < LOW_CONFIDENCE;
 
   async function save() {
-    if (key === param.key && value === param.value) return;
-    if (!key.trim()) {
-      setKey(param.key); // a parameter needs a name
-      return;
-    }
+    const name = key.trim() ? key : param.key; // a parameter needs a name
+    if (name !== key) setKey(name);
+    if (name === param.key && value === param.value) return;
     try {
       onError("");
-      onSaved(await api.updateParam(param.id, { key, value }));
+      onSaved(await api.updateParam(param.id, { key: name, value }));
     } catch (e) {
       onError((e as Error).message);
     }
   }
 
   async function remove() {
+    // what the scanner found comes back with "Scan again"; what was typed by hand does not
+    if ((param.origin === "manual" || param.edited) && !(await ask(`Delete "${param.key}"? You typed this one, so it can't be found again by scanning.`, "Delete"))) return;
     try {
       await api.deleteParam(param.id);
       onDeleted(param.id);
@@ -49,7 +53,14 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
 
   return (
     <li className="param-row">
-      <input aria-label="Parameter name" maxLength={120} value={key} onChange={(e) => setKey(e.target.value)} onBlur={save} />
+      <input
+        aria-label="Parameter name"
+        maxLength={120}
+        value={key}
+        onChange={(e) => setKey(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={save}
+      />
       <textarea
         aria-label={`Value of ${param.key}`}
         className="autosize"
@@ -83,6 +94,8 @@ export default function ParametersTab({ project, refreshKey }: Props) {
   const [newDoc, setNewDoc] = useState("");
   const [newKey, setNewKey] = useState("");
   const [newValue, setNewValue] = useState("");
+  const [adding, setAdding] = useState(false);
+  useAskBeforeClosing(newKey.trim() !== "" || newValue.trim() !== "");
 
   const load = useCallback(() => {
     api
@@ -102,6 +115,8 @@ export default function ParametersTab({ project, refreshKey }: Props) {
       setError("Give the parameter a name.");
       return;
     }
+    if (adding) return; // Enter pressed twice
+    setAdding(true);
     try {
       setError("");
       const created = await api.createParam(project.id, {
@@ -114,6 +129,8 @@ export default function ParametersTab({ project, refreshKey }: Props) {
       setNewValue("");
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setAdding(false);
     }
   }
 

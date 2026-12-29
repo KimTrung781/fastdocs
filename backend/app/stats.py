@@ -8,7 +8,7 @@ What counts as "in" a period is the day something happened:
 Money, in whole đồng:
   received  - the amounts of the payments whose day falls in the period
   still owed - contract value minus everything received so far, for every project, as of today
-              (a payment counts as received once its day is entered)
+              (a payment counts as received once its day is entered and that day has come)
 """
 import io
 from datetime import date, timedelta
@@ -68,9 +68,18 @@ def period_range(kind: Kind, year: int, index: int) -> tuple[date, date, str]:
     return start, end, f"Q{index} {year} ({MONTHS[first_month - 1][:3]}–{MONTHS[first_month + 1][:3]})"
 
 
+def _today() -> date:
+    return date.today()
+
+
+def paid(day: date | None) -> bool:
+    """A payment with a day that is still to come is only a plan (or a slip of the finger)."""
+    return day is not None and day <= _today()
+
+
 def received(p: models.Project) -> int:
     """Everything paid so far."""
-    return (p.first_payment_amount if p.first_payment_at else 0) + (p.second_payment_amount if p.second_payment_at else 0)
+    return (p.first_payment_amount if paid(p.first_payment_at) else 0) + (p.second_payment_amount if paid(p.second_payment_at) else 0)
 
 
 def still_owed(p: models.Project) -> int:
@@ -92,7 +101,10 @@ def compute(db: Session, kind: Kind, year: int, index: int) -> dict:
     rows = []
 
     for p in projects:
-        done = [name for name, column in ACTIVITIES.items() if in_period(getattr(p, column))]
+        done = [
+            name for name, column in ACTIVITIES.items()
+            if in_period(getattr(p, column)) and ("payment" not in name or paid(getattr(p, column)))
+        ]
         if not done:
             continue
         service = by_service.setdefault(
@@ -161,6 +173,9 @@ def compute(db: Session, kind: Kind, year: int, index: int) -> dict:
                 bool(amount) and day is None
                 for p in projects
                 for amount, day in ((p.first_payment_amount, p.first_payment_at), (p.second_payment_amount, p.second_payment_at))
+            ),
+            "still_to_come": sum(
+                day is not None and not paid(day) for p in projects for day in (p.first_payment_at, p.second_payment_at)
             ),
         },
         "totals": {**totals, "projects": len(rows)},

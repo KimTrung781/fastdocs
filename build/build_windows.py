@@ -191,7 +191,7 @@ def preflight(args) -> None:
     check_work_path(WORK)
     for tool in ("node", "npm", "npx"):
         if not shutil.which(tool):
-            raise SystemExit(f"'{tool}' was not found. Install Node.js 20 or newer from https://nodejs.org and try again.")
+            raise SystemExit(f"'{tool}' was not found. Install Node.js 22 or newer from https://nodejs.org and try again.")
     WORK.mkdir(parents=True, exist_ok=True)
     free_gb = shutil.disk_usage(WORK).free / 1024**3
     if free_gb < MIN_FREE_GB and not args.ignore_disk_check:

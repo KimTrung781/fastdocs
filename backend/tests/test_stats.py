@@ -3,11 +3,20 @@
 These tests use the year 2031 so that projects made by other tests never fall inside the period.
 """
 import io
+from datetime import date
 
 import pytest
 from openpyxl import load_workbook
 
+from app import stats as app_stats
+
 YEAR = 2031
+
+
+@pytest.fixture(autouse=True)
+def years_later(monkeypatch):
+    """Everything in these tests has already happened."""
+    monkeypatch.setattr(app_stats, "_today", lambda: date(YEAR + 5, 12, 31))
 
 
 @pytest.fixture
@@ -221,3 +230,21 @@ def test_excel_shows_money_as_numbers(client, make):
     gamma = next(r for r in owed if r[0] == "=Gamma")
     assert gamma[4:] == (10_000_000, 4_000_000, 6_000_000)
     assert owed[-1][0] == "Total" and owed[-1][6] == sum(r[6] for r in owed[1:-1])
+
+
+def test_a_payment_dated_after_today_is_not_received_yet(client, make, monkeypatch):
+    p = make(started_at=f"{YEAR}-03-01", contract_value=10_000_000, first_payment_at=f"{YEAR}-03-05", first_payment_amount=4_000_000,
+             second_payment_at=f"{YEAR}-03-25", second_payment_amount=6_000_000)
+
+    def owed(s):
+        return next((o["still_owed"] for o in s["owed"]["projects"] if o["id"] == p["id"]), 0)
+
+    monkeypatch.setattr(app_stats, "_today", lambda: date(YEAR, 3, 24))
+    s = stats(client)
+    assert s["money"]["received"] == 4_000_000 and s["totals"]["second_payments"] == 0
+    assert owed(s) == 6_000_000 and s["owed"]["still_to_come"] >= 1
+    assert next(r for r in s["projects"] if r["id"] == p["id"])["activity"] == ["Started", "1st payment"]
+
+    monkeypatch.setattr(app_stats, "_today", lambda: date(YEAR, 3, 25))  # the day itself counts
+    s = stats(client)
+    assert s["money"]["received"] == 10_000_000 and s["totals"]["second_payments"] == 1 and owed(s) == 0

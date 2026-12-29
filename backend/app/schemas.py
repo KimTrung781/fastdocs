@@ -37,6 +37,7 @@ def _business_day(v: date | None) -> date | None:
 
 TidyText = Annotated[str, AfterValidator(_tidy)]
 NameText = Annotated[str, AfterValidator(_tidy), AfterValidator(_required)]
+LineText = Annotated[str, AfterValidator(lambda v: nfc(v).strip()), AfterValidator(_required)]
 LongText = Annotated[str, AfterValidator(nfc)]  # several lines: kept as typed
 Day = Annotated[date, AfterValidator(_business_day)]
 
@@ -78,14 +79,14 @@ class ParamOut(BaseModel):
 
 
 class ParamIn(BaseModel):
-    key: str = Field(min_length=1, max_length=120)
-    value: str = ""
+    key: LineText = Field(min_length=1, max_length=120)
+    value: LongText = ""
     document_id: int | None = None
 
 
 class ParamPatch(BaseModel):
-    key: str | None = Field(default=None, min_length=1, max_length=120)
-    value: str | None = None
+    key: LineText | None = Field(default=None, min_length=1, max_length=120)
+    value: LongText | None = None
 
 
 class ProjectIn(BaseModel):

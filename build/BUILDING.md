@@ -52,8 +52,9 @@ a throw-away Windows that starts fresh every time. Otherwise use a spare PC.
 
 ## New versions
 
-Change `version` in `package.json`, run `python build\make_install_guide.py` (updates the file name in
-the install guide), and build again. People install the new file over the old one: their projects stay.
+Run `npm version 0.3.0 --no-git-tag-version` in the project folder (with the new number; it changes `package.json`),
+then `python build\make_install_guide.py` (updates the file name in the install guide), and build again. People close
+the app and install the new file over the old one: their projects stay. The number is shown at the bottom left of the app.
 
 ## Not enough disk space?
 
@@ -114,5 +115,5 @@ in the project folder first) runs the last two stages only. `--from models` star
   without it, Word files and PDFs with text still work, but the first time a scan or photo is read the OCR
   engine crashes and WiWiPhotography stops with a message that explains why. (Running the OCR in its own process
   would let the rest of the app carry on; that is a possible later improvement.)
-- **Where things live** on the installed PC: the program in `%LOCALAPPDATA%\Programs\WiWiPhotography`, the
+- **Where things live** on the installed PC: the program in `%LOCALAPPDATA%\Programs\fastdocs`, the
   person's data in `%APPDATA%\WiWiPhotography`, the log in `%APPDATA%\WiWiPhotography\logs\backend.log`.
