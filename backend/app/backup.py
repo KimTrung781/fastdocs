@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from . import jobs, rescue
 from .db import DATA_DIR, DB_PATH, FILES_DIR, copy_database, engine, prepare_database
+from .i18n import tr
 
 log = logging.getLogger("fastdocs.backup")
 router = APIRouter(prefix="/api")
@@ -54,7 +55,7 @@ _busy = threading.Lock()
 @contextmanager
 def _one_at_a_time():
     if not _busy.acquire(blocking=False):
-        raise HTTPException(409, "A backup or restore is already running.")
+        raise HTTPException(409, tr("A backup or restore is already running."))
     try:
         yield
     finally:
@@ -78,7 +79,7 @@ def _data_size() -> int:
 def _need_space(bytes_needed: int) -> None:
     free = shutil.disk_usage(DATA_DIR).free
     if free < bytes_needed + 50 * 1024 * 1024:
-        raise HTTPException(507, f"Not enough free disk space: about {bytes_needed // (1024 * 1024) + 50} MB is needed.")
+        raise HTTPException(507, tr("Not enough free disk space: about {size} MB is needed.", size=bytes_needed // (1024 * 1024) + 50))
 
 
 def last_backup_at() -> str | None:
@@ -146,7 +147,7 @@ def create_backup():
 def download_backup(name: str):
     path = WORK_DIR / "backup" / name
     if not re.fullmatch(rf"{APP}-backup-[0-9_-]+\.zip", name) or not path.is_file():
-        raise HTTPException(404, "That backup is no longer here. Make a new one.")
+        raise HTTPException(404, tr("That backup is no longer here. Make a new one."))
     return FileResponse(path, media_type="application/zip", filename=name)
 
 
@@ -198,11 +199,11 @@ def unpack(archive: Path, staging: Path) -> dict:
             entries = _contents(z)
             manifest = json.loads(z.read(entries[MANIFEST]))
             if not isinstance(manifest, dict) or manifest.get("app") != APP:
-                raise HTTPException(400, NOT_A_BACKUP)
+                raise HTTPException(400, tr(NOT_A_BACKUP))
             if manifest.get("format") not in range(1, FORMAT + 1):
-                raise HTTPException(400, "This backup was made by a newer version of WiWiPhotography. Update the app first.")
+                raise HTTPException(400, tr("This backup was made by a newer version of WiWiPhotography. Update the app first."))
             if not all(_safe_entry(name) for name in entries) or DB_NAME not in entries:
-                raise HTTPException(400, NOT_A_BACKUP)
+                raise HTTPException(400, tr(NOT_A_BACKUP))
             _need_space(sum(i.file_size for i in entries.values()))
             (staging / "files").mkdir(parents=True)
             for name, entry in entries.items():
@@ -213,10 +214,10 @@ def unpack(archive: Path, staging: Path) -> dict:
         with closing(sqlite3.connect(staging / DB_NAME)) as db:
             healthy = db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
             if not healthy or not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'projects'").fetchone():
-                raise HTTPException(400, "The data in this backup is damaged, so it can't be restored.")
+                raise HTTPException(400, tr("The data in this backup is damaged, so it can't be restored."))
         return {"created_at": str(manifest.get("created_at", "")), **_counts(staging / DB_NAME)}
     except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, ValueError, RuntimeError, NotImplementedError, sqlite3.DatabaseError):
-        raise HTTPException(400, NOT_A_BACKUP + " It may be damaged or incomplete.") from None
+        raise HTTPException(400, f"{tr(NOT_A_BACKUP)} {tr('It may be damaged or incomplete.')}") from None
 
 
 def _move(source: Path, target: Path) -> None:
@@ -245,7 +246,7 @@ def _roll_back(safety: Path) -> None:
 def swap_in(staging: Path) -> None:
     """Replace the current data with what is in `staging`, keeping the current data aside."""
     if _unfinished_scans():
-        raise HTTPException(409, "A document is still being read. Try again when it has finished.")
+        raise HTTPException(409, tr("A document is still being read. Try again when it has finished."))
     engine.dispose()
     safety = DATA_DIR / f"{SAFETY_PREFIX}{datetime.now():%Y%m%d-%H%M%S-%f}"
     safety.mkdir()
@@ -265,7 +266,7 @@ def swap_in(staging: Path) -> None:
         log.exception("Restore failed, rolling back")
         _roll_back(safety)
         JOURNAL.unlink(missing_ok=True)
-        raise HTTPException(500, f"The restore did not work, so nothing was changed. ({type(e).__name__})") from e
+        raise HTTPException(500, tr("The restore did not work, so nothing was changed. ({error})", error=type(e).__name__)) from e
     JOURNAL.unlink()
     shutil.rmtree(staging, ignore_errors=True)
     for old in _safety_folders()[KEEP_SAFETY:]:
@@ -316,7 +317,7 @@ async def check_backup(request: Request):
             raise
         except OSError as e:
             shutil.rmtree(staging, ignore_errors=True)
-            raise HTTPException(500, f"The file could not be read: {e.strerror or e}") from e
+            raise HTTPException(500, tr("The file could not be read: {error}", error=e.strerror or e)) from e
         finally:
             upload.unlink(missing_ok=True)
     return {"token": token, **summary}
@@ -332,7 +333,7 @@ def apply_restore(body: Apply):
     with _one_at_a_time():
         staging = WORK_DIR / "restore" / body.token
         if not re.fullmatch(r"[0-9a-f]{32}", body.token) or not (staging / DB_NAME).is_file():
-            raise HTTPException(404, "Choose the backup file again.")
+            raise HTTPException(404, tr("Choose the backup file again."))
         swap_in(staging)
     return info()
 
@@ -343,7 +344,7 @@ def undo_restore():
     with _one_at_a_time():
         folders = _safety_folders()
         if not folders:
-            raise HTTPException(404, "There is no earlier data to bring back.")
+            raise HTTPException(404, tr("There is no earlier data to bring back."))
         previous = folders[0]
         _, staging = _staging_folder()
         size = sum(f.stat().st_size for f in previous.rglob("*") if f.is_file())

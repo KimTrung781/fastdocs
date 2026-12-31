@@ -1,3 +1,5 @@
+import { tr } from "./i18n";
+
 /**
  * An "are you sure?" box drawn by the app itself. window.confirm is not used: in Electron on Windows it can
  * leave the text boxes unable to take focus until the person switches to another window and back.
@@ -33,7 +35,7 @@ export function ask(message: string, yes: string): Promise<boolean> {
 
     const row = document.createElement("div");
     row.className = "ask-actions";
-    const no = button("Cancel", "btn btn-quiet", false);
+    const no = button(tr("Cancel"), "btn btn-quiet", false);
     row.append(no, button(yes, "btn btn-primary", true));
     box.append(text, row);
     box.addEventListener("close", () => answer(false)); // Escape

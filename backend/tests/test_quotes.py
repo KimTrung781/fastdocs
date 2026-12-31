@@ -134,7 +134,7 @@ def test_a_project_can_be_made_from_a_quotation(client, make):
         assert (p["name"], p["service_type"], p["status"]) == ("Menu mùa hè", "F&B photo", "started")
         assert p["contract_value"] == q["grand"] == 3_780_000 and p["quote_id"] == q["id"]
         assert p["first_payment_amount"] == 0 and p["first_payment_at"] is None  # nothing is assumed to be paid
-        for text in ("From quotation Q-77", "Customer: Quán Lá", "Contact: 0900 000 000", "Shooting time: 2 ngày",
+        for text in ("From quotation Q-77", "Customer name: Quán Lá", "Contact: 0900 000 000", "Estimated shooting time: 2 ngày",
                      "- Ảnh món: 10 Photo x 200,000 = 2,000,000 VND", "- Reel: 1.5 Video x 1,000,000 = 1,500,000 VND",
                      "Total with 8% VAT: 3,780,000 VND"):
             assert text in p["description"], text

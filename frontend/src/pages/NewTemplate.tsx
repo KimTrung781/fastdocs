@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import FileDrop from "../components/FileDrop";
 import { useAskBeforeClosing, useAskBeforeLeaving, useStillHere } from "../hooks";
+import { tr } from "../i18n";
 import { ACCEPT, refusal } from "../types";
 
 export default function NewTemplate() {
@@ -15,7 +16,7 @@ export default function NewTemplate() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const stillHere = useStillHere();
-  useAskBeforeLeaving(!busy && (name.trim() !== "" || file !== null), "Leave without creating this template?");
+  useAskBeforeLeaving(!busy && (name.trim() !== "" || file !== null), tr("Leave without creating this template?"));
   useAskBeforeClosing(busy); // another page can be opened meanwhile, but closing the window would stop the reading
 
   function choose(picked: File | undefined) {
@@ -28,11 +29,11 @@ export default function NewTemplate() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
-      setError("Give the template a name to continue.");
+      setError(tr("Give the template a name to continue."));
       return;
     }
     if (!file) {
-      setError("Choose a sample document to build the template from.");
+      setError(tr("Choose a sample document to build the template from."));
       return;
     }
     setBusy(true);
@@ -51,30 +52,30 @@ export default function NewTemplate() {
   return (
     <div className="page narrow">
       <div className="page-head">
-        <h1>New template</h1>
+        <h1>{tr("New template")}</h1>
       </div>
 
       <form onSubmit={submit} className="stack">
         <div className="fields">
           <label className="wide">
-            Name
+            {tr("Name")}
             <input autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="wide">
-            Description
+            {tr("Description")}
             <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
         </div>
 
         <section>
-          <h2>Sample document</h2>
+          <h2>{tr("Sample document")}</h2>
           <FileDrop disabled={busy} onFiles={(files) => choose(files[0])}>
             <ul className="slots">
               <li>
-                <span className={file ? "slot-file" : "muted"}>{file ? file.name : "No file chosen"}</span>
+                <span className={file ? "slot-file" : "muted"}>{file ? file.name : tr("No file chosen")}</span>
                 <span className="slot-actions">
                   <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => fileRef.current?.click()}>
-                    {file ? "Change" : "Choose file"}
+                    {file ? tr("Change") : tr("Choose file")}
                   </button>
                   <input
                     ref={fileRef}
@@ -91,8 +92,7 @@ export default function NewTemplate() {
             </ul>
           </FileDrop>
           <p className="muted small">
-            Best results come from a Word file: its layout is kept exactly. A PDF or a photo is read and rebuilt as a
-            plain Word document, so its fonts and layout will differ from the original.
+            {tr("Best results come from a Word file: its layout is kept exactly. A PDF or a photo is read and rebuilt as a plain Word document, so its fonts and layout will differ from the original.")}
           </p>
         </section>
 
@@ -104,14 +104,14 @@ export default function NewTemplate() {
         {busy && (
           <p className="muted">
             {isScan
-              ? "Reading the document. A scan can take a minute or two. You can go on with something else: the template will be in the list when it is ready."
-              : "Reading the document…"}
+              ? tr("Reading the document. A scan can take a minute or two. You can go on with something else: the template will be in the list when it is ready.")
+              : tr("Reading the document…")}
           </p>
         )}
 
         <div>
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            Create template
+            {tr("Create template")}
           </button>
         </div>
       </form>

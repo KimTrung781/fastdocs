@@ -234,7 +234,7 @@ def test_a_year_typed_wrong_is_refused(client, project, day):
     assert client.post("/api/projects", json={"name": "A", "started_at": day}).status_code == 422
     for field in ("started_at", "first_payment_at", "second_payment_at"):
         r = client.patch(f"/api/projects/{project['id']}", json={field: day})
-        assert r.status_code == 422 and "between 2000 and 2100" in r.json()["detail"][0]["msg"]
+        assert r.status_code == 422 and "between 2000 and 2100" in r.json()["detail"]
     assert client.post("/api/quotes", json={"quote_date": day}).status_code == 422
 
 
@@ -288,7 +288,7 @@ def test_search_works_without_accents_and_in_every_detail(client):
 @pytest.mark.parametrize("body", [b'{"name": "x \\ud83d"}', b'{"name": "x", "contract_value": NaN}'], ids=["half an emoji", "not a number"])
 def test_values_that_cannot_be_repeated_are_still_refused_properly(client, body):
     r = client.post("/api/projects", content=body, headers={"Content-Type": "application/json"})
-    assert r.status_code == 422 and r.json()["detail"][0]["msg"] and "input" not in r.json()["detail"][0]
+    assert r.status_code == 422 and r.json()["detail"].endswith(": this can't be used.")
 
 
 @pytest.mark.parametrize("error,status,words", [

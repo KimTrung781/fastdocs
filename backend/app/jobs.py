@@ -8,6 +8,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from . import extract, models
 from .db import FILES_DIR, SessionLocal
+from .i18n import tr
 
 log = logging.getLogger("fastdocs.jobs")
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan")
@@ -30,22 +31,22 @@ UNREADABLE = {"PdfiumError", "UnidentifiedImageError", "PackageNotFoundError", "
 def friendly_error(e: Exception) -> str:
     name = type(e).__name__
     if name == "PdfiumError" and "password" in str(e).lower():
-        return "This PDF is locked with a password. Save a copy without the password and upload that one."
+        return tr("This PDF is locked with a password. Save a copy without the password and upload that one.")
     if name in UNREADABLE:
-        return DAMAGED
+        return tr(DAMAGED)
     if "truncated" in str(e) or "broken data stream" in str(e):
-        return "Part of this picture is missing: copying it was probably interrupted. Copy it to this computer again, then use Replace file."
+        return tr("Part of this picture is missing: copying it was probably interrupted. Copy it to this computer again, then use Replace file.")
     if name == "DecompressionBombError":
-        return "This picture is too large to read. Save a smaller copy and upload that one."
+        return tr("This picture is too large to read. Save a smaller copy and upload that one.")
     if name == "MemoryError":
-        return "There was not enough memory to read this document. Close other programs, then press Scan again."
+        return tr("There was not enough memory to read this document. Close other programs, then press Scan again.")
     if name == "FileNotFoundError":
-        return "The stored file is missing. Choose the file again with Replace file."
+        return tr("The stored file is missing. Choose the file again with Replace file.")
     if name == "OCRDependencyError":
         return "The OCR packages are not installed, so scans and photos cannot be read yet. See the README, step 0."
     if isinstance(e, ModuleNotFoundError):
         return f"A required package is missing: {e.name}. Run: pip install -r requirements.txt"
-    return f"{name}: {e}"[:500]
+    return tr("Reading this document did not work ({error}). Press Scan again, or add it once more as a PDF or a photo.", error=f"{name}: {e}"[:300])
 
 
 # kept in "error" while a document is read for the second time, after the app went away during the first
@@ -66,7 +67,7 @@ def requeue_unfinished() -> None:
         ids = []
         for doc in docs:
             if doc.status == "processing" and doc.error == SECOND_TRY:
-                doc.status, doc.error = "failed", INTERRUPTED
+                doc.status, doc.error = "failed", tr(INTERRUPTED)
                 continue
             if doc.status == "processing":
                 doc.error = SECOND_TRY

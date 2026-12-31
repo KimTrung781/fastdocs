@@ -5,6 +5,7 @@ import type { BackupInfo } from "../types";
 import { ask } from "../ask";
 import { desktop, readyText } from "../desktop";
 import { useStillHere } from "../hooks";
+import { tr } from "../i18n";
 
 export default function Backup() {
   const [info, setInfo] = useState<BackupInfo | null>(null);
@@ -39,76 +40,76 @@ export default function Backup() {
   }
 
   const backUp = () =>
-    run("Making the backup…", async () => {
+    run(tr("Making the backup…"), async () => {
       const made = await api.createBackup();
       api.saveBackup(made.file);
       if (!desktop) void api.backupSaved(); // the desktop app reports it once the file has really been saved
-      return readyText(`The backup (${fmtBytes(made.size)})`);
+      return readyText(tr("The backup ({size})", { size: fmtBytes(made.size) }));
     });
 
   const restore = (file: File) =>
-    run("Checking the file…", async () => {
+    run(tr("Checking the file…"), async () => {
       const found = await api.checkBackup(file);
       if (!stillHere.current) return ""; // no question about it on another page, which would go on showing the old data
       const now = await api.backupInfo(); // what is there at this moment
       setInfo(now);
       const sure = await ask(
-        `Restore the backup made on ${fmtDateTime(found.created_at)}?\n\n` +
-          `It holds ${countsText(found)}.\n` +
-          `It replaces what is in the app now: ${countsText(now)}.\n\n` +
-          "The current data is kept aside, so you can undo this.",
-        "Restore",
+        [
+          tr("Restore the backup made on {when}?", { when: fmtDateTime(found.created_at) }),
+          `${tr("It holds {counts}.", { counts: countsText(found) })}\n${tr("It replaces what is in the app now: {counts}.", { counts: countsText(now) })}`,
+          tr("The current data is kept aside, so you can undo this."),
+        ].join("\n\n"),
+        tr("Restore"),
       );
       if (!sure) return "";
-      setBusy("Restoring…");
+      setBusy(tr("Restoring…"));
       setInfo(await api.applyRestore(found.token));
-      return "Restored. The app now shows the data from the backup.";
+      return tr("Restored. The app now shows the data from the backup.");
     });
 
   const undo = async () => {
-    if (!(await ask("Bring back the data you had before the last restore? What is in the app now is kept aside.", "Bring it back"))) return;
-    await run("Restoring…", async () => {
+    if (!(await ask(tr("Bring back the data you had before the last restore? What is in the app now is kept aside."), tr("Bring it back")))) return;
+    await run(tr("Restoring…"), async () => {
       setInfo(await api.undoRestore());
-      return "Done. The earlier data is back.";
+      return tr("Done. The earlier data is back.");
     });
   };
 
   return (
     <div className="page narrow">
       <div className="page-head">
-        <h1>Backup and restore</h1>
+        <h1>{tr("Backup and restore")}</h1>
       </div>
 
       <section className="panel">
-        <h2>Back up</h2>
+        <h2>{tr("Back up")}</h2>
         <p>
-          Saves all projects, documents, templates and quotations into one file. Keep it on a USB drive or in Google Drive, not only
-          on this computer.
+          {tr("Saves all projects, documents, templates and quotations into one file. Keep it on a USB drive or in Google Drive, not only on this computer.")}
         </p>
         {info && (
           <p className="muted" data-testid="now">
-            In the app now: {countsText(info)} ({fmtBytes(info.size)}).
+            {tr("In the app now: {counts} ({size}).", { counts: countsText(info), size: fmtBytes(info.size) })}
             <br />
-            {info.last_backup_at ? `Last backup saved on ${fmtDateTime(info.last_backup_at)}.` : "No saved backup is known yet."}
+            {info.last_backup_at ? tr("Last backup saved on {when}.", { when: fmtDateTime(info.last_backup_at) }) : tr("No saved backup is known yet.")}
           </p>
         )}
         <button className="btn btn-primary" disabled={!!busy} onClick={backUp}>
-          Back up now
+          {tr("Back up now")}
         </button>
       </section>
 
       <section className="panel">
-        <h2>Restore</h2>
-        <p>Replaces what is in the app with what is in a backup file. You are asked to confirm first.</p>
+        <h2>{tr("Restore")}</h2>
+        <p>{tr("Replaces what is in the app with what is in a backup file. You are asked to confirm first.")}</p>
         <button className="btn btn-quiet" disabled={!!busy} onClick={() => picker.current?.click()}>
-          Restore from a backup file…
+          {tr("Restore from a backup file…")}
         </button>
         <input
           ref={picker}
           type="file"
           hidden
           accept=".zip"
-          aria-label="Backup file"
+          aria-label={tr("Backup file")}
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = ""; // the same file can be chosen again
@@ -119,13 +120,13 @@ export default function Backup() {
 
       {info?.previous && (
         <section className="panel">
-          <h2>Undo the last restore</h2>
+          <h2>{tr("Undo the last restore")}</h2>
           <p>
-            The data you had before is still on this computer
-            {info.previous.saved_at ? ` (kept on ${fmtDateTime(info.previous.saved_at)})` : ""}: {countsText(info.previous)}.
+            {tr("The data you had before is still on this computer: {counts}.", { counts: countsText(info.previous) })}
+            {info.previous.saved_at && ` ${tr("It was kept on {when}.", { when: fmtDateTime(info.previous.saved_at) })}`}
           </p>
           <button className="btn btn-quiet" disabled={!!busy} onClick={undo}>
-            Bring it back
+            {tr("Bring it back")}
           </button>
         </section>
       )}

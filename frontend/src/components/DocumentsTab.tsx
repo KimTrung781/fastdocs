@@ -5,6 +5,7 @@ import type { Doc, Project } from "../types";
 import FileDrop from "./FileDrop";
 import { DocStatusPill } from "./StatusPill";
 import { ask } from "../ask";
+import { tr } from "../i18n";
 
 interface RowProps {
   slot: number;
@@ -50,7 +51,7 @@ function SlotRow({ slot, doc, projectId, adding, onAdd, onChanged, onError }: Ro
       onError(problem);
       return;
     }
-    if (doc && !(await ask(`Replace "${doc.file_name}"? Its scanned parameters will be removed.`, "Replace"))) return;
+    if (doc && !(await ask(tr('Replace "{file}"? Its scanned parameters will be removed.', { file: doc.file_name }), tr("Replace")))) return;
     run(() => api.uploadDocument(projectId, slot, file, type));
   }
 
@@ -71,7 +72,7 @@ function SlotRow({ slot, doc, projectId, adding, onAdd, onChanged, onError }: Ro
     }
     if (!doc) return;
     try {
-      setText((await api.documentText(doc.id)).text || "(nothing was read from this document)");
+      setText((await api.documentText(doc.id)).text || tr("(nothing was read from this document)"));
     } catch (e) {
       onError((e as Error).message);
     }
@@ -98,12 +99,12 @@ function SlotRow({ slot, doc, projectId, adding, onAdd, onChanged, onError }: Ro
     return (
       <li className="doc">
         <div className="doc-head">
-          <strong>Document {slot}</strong>
+          <strong>{tr("Document {slot}", { slot })}</strong>
           <button className="btn btn-quiet" disabled={adding} onClick={() => fileRef.current?.click()}>
-            Add documents
+            {tr("Add documents")}
           </button>
         </div>
-        <span className="muted">Empty. Add PDFs, Word files or photos, several at once if you like, or drop them here.</span>
+        <span className="muted">{tr("Empty. Add PDFs, Word files or photos, several at once if you like, or drop them here.")}</span>
         {picker}
       </li>
     );
@@ -112,20 +113,20 @@ function SlotRow({ slot, doc, projectId, adding, onAdd, onChanged, onError }: Ro
   return (
     <li className="doc">
       <div className="doc-head">
-        <strong>Document {slot}</strong>
+        <strong>{tr("Document {slot}", { slot })}</strong>
         <DocStatusPill status={doc.status} />
       </div>
 
       <div className="doc-fields">
         <label>
-          Title
+          {tr("Title")}
           <input maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => saveField("title", title, doc.title)} />
         </label>
         <label>
-          Type
+          {tr("Type")}
           <input
             maxLength={80}
-            placeholder="e.g. Contract"
+            placeholder={tr("e.g. Contract")}
             value={type}
             onChange={(e) => setType(e.target.value)}
             onBlur={() => saveField("doc_type", type, doc.doc_type)}
@@ -136,7 +137,7 @@ function SlotRow({ slot, doc, projectId, adding, onAdd, onChanged, onError }: Ro
       <span className="muted small">
         {doc.file_name}
         {doc.status === "done" &&
-          ` (${doc.engine === "ocr" ? "scanned" : "read directly"}, ${doc.page_count} ${doc.page_count === 1 ? "page" : "pages"})`}
+          ` (${doc.engine === "ocr" ? tr("scanned") : tr("read directly")}, ${doc.page_count === 1 ? tr("1 page") : tr("{n} pages", { n: doc.page_count })})`}
       </span>
       {doc.status === "failed" && (
         <p className="error small" role="alert">
@@ -146,27 +147,27 @@ function SlotRow({ slot, doc, projectId, adding, onAdd, onChanged, onError }: Ro
 
       <div className="doc-actions">
         <a className="btn btn-quiet" href={documentFileUrl(doc.id)} target="_blank" rel="noreferrer">
-          Open original
+          {tr("Open original")}
         </a>
         <button className="btn btn-quiet" disabled={busy || scanning} onClick={() => run(() => api.rescanDocument(doc.id))}>
-          Scan again
+          {tr("Scan again")}
         </button>
         <button className="btn btn-quiet" disabled={busy} onClick={() => fileRef.current?.click()}>
-          Replace file
+          {tr("Replace file")}
         </button>
         {doc.status === "done" && (
           <button className="btn btn-quiet" onClick={toggleText}>
-            {text === null ? "Show extracted text" : "Hide extracted text"}
+            {text === null ? tr("Show extracted text") : tr("Hide extracted text")}
           </button>
         )}
         <button
           className="btn btn-danger"
           disabled={busy}
           onClick={async () => {
-            if (await ask(`Remove "${doc.file_name}" and its parameters?`, "Remove")) run(() => api.deleteDocument(doc.id));
+            if (await ask(tr('Remove "{file}" and its parameters?', { file: doc.file_name }), tr("Remove"))) run(() => api.deleteDocument(doc.id));
           }}
         >
-          Remove
+          {tr("Remove")}
         </button>
       </div>
       {text !== null && <pre className="extracted">{text}</pre>}
@@ -190,14 +191,14 @@ export default function DocumentsTab({ project, onChanged }: { project: Project;
     const good = files.filter((f) => !refusal(f.name));
     if (good.length > free.length) {
       const left = good.splice(free.length).map((f) => `"${f.name}"`);
-      problems.push(`A project holds ${DOC_SLOTS} documents, so there was no room for ${left.join(", ")}.`);
+      problems.push(tr("A project holds {max} documents, so there was no room for {files}.", { max: DOC_SLOTS, files: left.join(", ") }));
     }
     for (const [n, file] of good.entries()) {
-      setAdding(good.length > 1 ? `Adding ${file.name} (${n + 1} of ${good.length})…` : `Adding ${file.name}…`);
+      setAdding(good.length > 1 ? tr("Adding {file} ({n} of {all})…", { file: file.name, n: n + 1, all: good.length }) : tr("Adding {file}…", { file: file.name }));
       try {
         await api.uploadDocument(project.id, free[n], file);
       } catch (e) {
-        problems.push(`"${file.name}" was not added: ${(e as Error).message}`);
+        problems.push(tr('"{file}" was not added: {why}', { file: file.name, why: (e as Error).message }));
       }
       onChanged();
     }
@@ -208,7 +209,7 @@ export default function DocumentsTab({ project, onChanged }: { project: Project;
   return (
     <FileDrop disabled={!!adding} onFiles={(files) => void add(files)}>
       <p className="muted small">
-        {used.size} of {DOC_SLOTS} documents
+        {tr("{n} of {max} documents", { n: used.size, max: DOC_SLOTS })}
       </p>
       {error && (
         <p className="error lines" role="alert">

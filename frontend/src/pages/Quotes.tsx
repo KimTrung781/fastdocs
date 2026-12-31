@@ -2,6 +2,7 @@ import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { tr } from "../i18n";
 import { fmtDay, fmtVnd } from "../types";
 import type { QuoteSummary } from "../types";
 
@@ -29,23 +30,23 @@ export default function Quotes() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Quotations</h1>
+        <h1>{tr("Quotations")}</h1>
         <Link className="btn btn-primary" to="/quotes/new">
-          New quotation
+          {tr("New quotation")}
         </Link>
       </div>
       {error && (
         <p className="error" role="alert">
-          Couldn't load quotations: {error}
+          {tr("Couldn't load quotations:")} {error}
         </p>
       )}
-      {!quotes && !error && <p className="muted">Loading…</p>}
+      {!quotes && !error && <p className="muted">{tr("Loading…")}</p>}
       {quotes && quotes.length === 0 && (
         <div className="empty">
-          <p>No quotations yet.</p>
-          <p className="muted">Enter prices and quantities; the totals, VAT and amount in words are filled in for you.</p>
+          <p>{tr("No quotations yet.")}</p>
+          <p className="muted">{tr("Enter prices and quantities; the totals, VAT and amount in words are filled in for you.")}</p>
           <Link className="btn btn-primary" to="/quotes/new">
-            Create your first quotation
+            {tr("Create your first quotation")}
           </Link>
         </div>
       )}
@@ -53,29 +54,29 @@ export default function Quotes() {
         <div className="toolbar">
           <label className="search">
             <Search size={16} aria-hidden />
-            <input placeholder="Search by number, customer or project" aria-label="Search by number, customer or project" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input placeholder={tr("Search by number, customer or project")} aria-label={tr("Search by number, customer or project")} value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
         </div>
       )}
       {quotes && quotes.length > 0 && found?.length === 0 && (
         <div className="empty">
-          <p>No quotations match this search.</p>
+          <p>{tr("No quotations match this search.")}</p>
         </div>
       )}
       {found && found.length > 0 && (
         <ul className="list">
           <li className="row row-quote row-th" aria-hidden>
-            <span>Number</span>
-            <span>Customer</span>
-            <span>Project</span>
-            <span>Date</span>
-            <span className="num">Grand total</span>
+            <span>{tr("Number")}</span>
+            <span>{tr("Customer")}</span>
+            <span>{tr("Project")}</span>
+            <span>{tr("Date")}</span>
+            <span className="num">{tr("Grand total")}</span>
           </li>
           {found.map((x) => (
             <li key={x.id}>
               <Link className="row row-quote" to={`/quotes/${x.id}`}>
-                <span className="clip">{x.quote_number || "(none)"}</span>
-                <span className="row-name">{x.customer_name || "No customer name"}</span>
+                <span className="clip">{x.quote_number || tr("(none)")}</span>
+                <span className="row-name">{x.customer_name || tr("No customer name")}</span>
                 <span className="muted clip">{x.project_name}</span>
                 <span className="muted">{fmtDay(x.quote_date)}</span>
                 <span className="num">{fmtVnd(x.grand)}</span>

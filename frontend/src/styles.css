@@ -23,7 +23,7 @@ body { background: var(--paper); line-height: 1.5; }
 h1 { font-size: 22px; font-weight: 600; margin: 0; }
 h2 { font-size: 15px; font-weight: 600; margin: 28px 0 10px; }
 h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
-p { margin: 0 0 8px; }
+p { margin: 0 0 8px; text-wrap: pretty; }
 /* a hand that is not quite still would otherwise start to drag the link, and its click would be lost */
 a { color: inherit; -webkit-user-drag: none; user-select: none; }
 :focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
@@ -50,7 +50,8 @@ a { color: inherit; -webkit-user-drag: none; user-select: none; }
   border-radius: var(--radius); color: var(--ink); text-decoration: none;
 }
 .nav-link:hover { background: var(--grey-soft); }
-.version { margin-top: auto; padding: 8px 12px 0; font-size: 12px; color: var(--muted); }
+.language { margin-top: auto; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: var(--muted); }
+.version { padding: 4px 12px 0; font-size: 12px; color: var(--muted); }
 .nav-link.active { background: var(--forest-soft); color: var(--forest); font-weight: 600; }
 .main { overflow: auto; padding: 28px 36px 48px; }
 .page { max-width: 960px; margin: 0 auto; }
@@ -126,7 +127,7 @@ dialog.ask p { white-space: pre-line; margin: 0 0 18px; }
 
 /* Dashboard */
 .stats { display: flex; flex-wrap: wrap; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); overflow: hidden; margin-bottom: 4px; }
-.stat { flex: 1 1 150px; padding: 18px 22px; text-decoration: none; display: flex; flex-direction: column; }
+.stat { flex: 1 1 150px; padding: 18px 22px; text-decoration: none; display: flex; flex-direction: column; text-wrap: balance; }
 .stat + .stat { border-left: 1px solid var(--line); }
 .stat:hover { background: var(--grey-soft); }
 .stat-n { font-size: 30px; font-weight: 600; line-height: 1.1; }
@@ -149,16 +150,17 @@ dialog.ask p { white-space: pre-line; margin: 0 0 18px; }
 /* Columns: name, service type, status, 1st payment, 2nd payment, documents, day started, day ended.
    All eight fit the window the app opens with (also with Windows' border and scroll bar);
    a smaller window drops the less important ones. */
-.project-list { container-type: inline-size; }
-.row-project, .row-head { grid-template-columns: minmax(120px, 3fr) minmax(90px, 2fr) 120px 108px 108px 76px 104px 104px; gap: 8px; }
+.project-list { container-type: inline-size; --status: 120px; --payment: 108px; --documents: 76px; --day: 104px; }
+.project-list:lang(vi) { --status: 140px; --payment: 90px; --documents: 56px; --day: 96px; } /* longer names, shorter dates */
+.row-project, .row-head { grid-template-columns: minmax(120px, 3fr) minmax(90px, 2fr) var(--status) var(--payment) var(--payment) var(--documents) var(--day) var(--day); gap: 8px; }
 .paid { color: var(--forest); }
 .no-date { color: var(--amber); }
 @container (max-width: 920px) {
-  .row-project, .row-head { grid-template-columns: minmax(120px, 3fr) minmax(90px, 2fr) 120px 108px 108px 104px; }
+  .row-project, .row-head { grid-template-columns: minmax(120px, 3fr) minmax(90px, 2fr) var(--status) var(--payment) var(--payment) var(--day); }
   .row-project > :nth-child(6), .row-head > :nth-child(6), .row-project > :nth-child(8), .row-head > :nth-child(8) { display: none; }
 }
 @container (max-width: 720px) {
-  .row-project, .row-head { grid-template-columns: minmax(100px, 1fr) 120px 108px 108px; }
+  .row-project, .row-head { grid-template-columns: minmax(100px, 1fr) var(--status) var(--payment) var(--payment); }
   .row-project > :nth-child(2), .row-head > :nth-child(2), .row-project > :nth-child(7), .row-head > :nth-child(7) { display: none; }
 }
 @container (max-width: 500px) {
@@ -169,7 +171,7 @@ dialog.ask p { white-space: pre-line; margin: 0 0 18px; }
 .row-head { color: var(--muted); cursor: default; padding-top: 10px; padding-bottom: 10px; }
 .row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.pill { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 2px 10px; border-radius: 999px; font-size: 13px; background: var(--grey-soft); }
+.pill { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 2px 10px; border-radius: 999px; font-size: 13px; white-space: nowrap; background: var(--grey-soft); }
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 /* Project stages: grey, amber, blue, green, then solid dark once ended. (pill-in_progress / pill-done are the document states Reading / Ready.) */
 .pill-in_progress, .pill-first_payment_done { background: var(--amber-soft); color: var(--amber); }
@@ -280,6 +282,7 @@ textarea.autosize { field-sizing: content; min-height: 34px; resize: none; }
 .field-row { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
 .field-row input { padding: 5px 8px; font-weight: 600; }
 .field-sample { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.field-auto { color: var(--forest); font-weight: 400; }
 .field-meta { display: flex; align-items: center; justify-content: space-between; }
 
 .gen { max-width: 720px; }

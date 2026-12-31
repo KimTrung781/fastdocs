@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from .i18n import Language, tr, tr_saved
 from .textutil import nfc
 
 Status = Literal["started", "first_payment_done", "second_payment_done", "service_done", "ended"]
@@ -24,14 +25,14 @@ def _tidy(v: str | None) -> str | None:
 
 def _required(v: str | None) -> str | None:
     if v == "":
-        raise ValueError("Give it a name.")
+        raise ValueError(tr("Give it a name."))
     return v
 
 
 def _business_day(v: date | None) -> date | None:
     """A year typed short ("26" becomes the year 0026) is a valid date, so it has to be caught here."""
     if v is not None and not 2000 <= v.year <= 2100:
-        raise ValueError(f"Check the date {v:%d/%m}/{v.year}: the year must be between 2000 and 2100.")
+        raise ValueError(tr("Check the date {day}: the year must be between 2000 and 2100.", day=f"{v:%d/%m}/{v.year}"))
     return v
 
 
@@ -53,7 +54,7 @@ class DocumentOut(BaseModel):
     doc_type: str
     file_name: str
     status: DocStatus
-    error: str
+    error: Annotated[str, AfterValidator(tr_saved)]
     engine: str
     page_count: int
     created_at: UTCDateTime
@@ -141,6 +142,10 @@ class ProjectOut(BaseModel):
     documents: list[DocumentOut] = []
 
 
+class LanguageChoice(BaseModel):
+    language: Language
+
+
 # ---- templates ----
 
 class Spot(BaseModel):
@@ -155,6 +160,13 @@ class TemplateFieldOut(BaseModel):
     sample_value: str
     spots: list[Spot]
     position: int
+    detail: str = ""  # the detail of a project that this field is filled from (autofill.py), as the app calls it
+
+
+class FilledField(BaseModel):
+    field_id: int
+    value: str
+    detail: str  # as above; "" when the value came from a parameter with the same name
 
 
 class TemplateOut(BaseModel):

@@ -4,7 +4,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import ProjectModal from "../components/ProjectModal";
 import StatusPill from "../components/StatusPill";
-import { DOC_SLOTS, STATUSES, STATUS_LABEL, fmtDay, fmtVnd, todayIso } from "../types";
+import { tr } from "../i18n";
+import { DOC_SLOTS, STATUSES, fmtDay, fmtVnd, statusLabel, todayIso } from "../types";
 import type { Project, SortBy, Status, Tab } from "../types";
 
 /** The day a payment was made, or a reminder when the status says it was made but no day is entered. */
@@ -12,15 +13,15 @@ function PaymentDay({ day, due, amount }: { day: string | null; due: boolean; am
   if (day) {
     const toCome = day > todayIso();
     return (
-      <span className={toCome ? "muted" : "paid"} title={toCome ? "Still to come" : amount ? fmtVnd(amount) : undefined}>
+      <span className={toCome ? "muted" : "paid"} title={toCome ? tr("Still to come") : amount ? fmtVnd(amount) : undefined}>
         {fmtDay(day)}
       </span>
     );
   }
   if (due)
     return (
-      <span className="no-date" title="Open the project and enter this payment date">
-        No date
+      <span className="no-date" title={tr("Open the project and enter this payment date")}>
+        {tr("No date")}
       </span>
     );
   return <span className="muted">—</span>;
@@ -75,9 +76,9 @@ export default function Projects() {
   return (
     <div className="page wide">
       <div className="page-head">
-        <h1>Project overview</h1>
+        <h1>{tr("Project overview")}</h1>
         <Link className="btn btn-primary" to="/projects/new">
-          New project
+          {tr("New project")}
         </Link>
       </div>
 
@@ -85,47 +86,47 @@ export default function Projects() {
         <label className="search">
           <Search size={16} aria-hidden />
           <input
-            placeholder="Search by name, service, invoice or description"
-            aria-label="Search by name, service, invoice or description"
+            placeholder={tr("Search by name, service, invoice or description")}
+            aria-label={tr("Search by name, service, invoice or description")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
         <select
-          aria-label="Filter by status"
+          aria-label={tr("Filter by status")}
           value={status}
           onChange={(e) => setParam("status", e.target.value)}
         >
-          <option value="">All statuses</option>
+          <option value="">{tr("All statuses")}</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
-              {STATUS_LABEL[s]}
+              {statusLabel(s)}
             </option>
           ))}
         </select>
         <select
-          aria-label="Sort by"
+          aria-label={tr("Sort by")}
           value={sort}
           onChange={(e) => setParam("sort", e.target.value === "started" ? "started" : "")}
         >
-          <option value="service">Sort by service type</option>
-          <option value="started">Sort by day started</option>
+          <option value="service">{tr("Sort by service type")}</option>
+          <option value="started">{tr("Sort by day started")}</option>
         </select>
       </div>
 
       {error && (
         <p className="error" role="alert">
-          Couldn't load projects: {error}
+          {tr("Couldn't load projects:")} {error}
         </p>
       )}
-      {!projects && !error && <p className="muted">Loading…</p>}
+      {!projects && !error && <p className="muted">{tr("Loading…")}</p>}
 
       {projects && projects.length === 0 && (
         <div className="empty">
-          <p>{q || status ? "No projects match this search." : "No projects yet."}</p>
+          <p>{q || status ? tr("No projects match this search.") : tr("No projects yet.")}</p>
           {!q && !status && (
             <Link className="btn btn-primary" to="/projects/new">
-              Create a project
+              {tr("Create a project")}
             </Link>
           )}
         </div>
@@ -134,14 +135,14 @@ export default function Projects() {
       {projects && projects.length > 0 && (
         <ul className="list project-list">
           <li className="row row-head" aria-hidden>
-            <span>Name</span>
-            <span>Service type</span>
-            <span>Status</span>
-            <span>1st payment</span>
-            <span>2nd payment</span>
-            <span>Documents</span>
-            <span>Day started</span>
-            <span>Day ended</span>
+            <span>{tr("Name")}</span>
+            <span>{tr("Service type")}</span>
+            <span>{tr("Status")}</span>
+            <span>{tr("1st payment|column")}</span>
+            <span>{tr("2nd payment|column")}</span>
+            <span>{tr("Documents")}</span>
+            <span>{tr("Day started")}</span>
+            <span>{tr("Day ended")}</span>
           </li>
           {projects.map((p) => (
             <li key={p.id}>

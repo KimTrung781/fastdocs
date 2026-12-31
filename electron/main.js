@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const nodeNet = require("node:net");
 const path = require("node:path");
+const { language, tr } = require("./i18n");
 
 const DEV = process.env.FASTDOCS_DEV === "1"; // `npm run dev` starts the API (8765) and Vite (5173) itself
 const NO_DIALOGS = process.env.FASTDOCS_NO_DIALOGS === "1"; // automated tests: print and exit instead of showing dialogs
@@ -16,6 +17,10 @@ const FILE_ROUTE = /^\/api\/documents\/\d+\/file$/;
 // inside Electron would still go online by itself (for a spelling dictionary, at the first start), so it may not.
 app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost");
 app.commandLine.appendSwitch("no-proxy-server");
+
+// The calendar behind a date box is the browser's own, and would be in the language of the computer. (It can only be told
+// at the start, so after changing the language it follows the next time. British English: weeks start on Monday.)
+app.commandLine.appendSwitch("lang", language() === "vi" ? "vi" : "en-GB");
 
 let win = null;
 let backend = null;
@@ -130,10 +135,13 @@ const EXIT_HINTS = {
 };
 
 function describeExit(info, cmd) {
-  if (info.error) return `Could not start Python (${cmd}): ${info.error.message}`;
-  const base = `The WiWiPhotography service stopped (${info.signal ? `signal ${info.signal}` : `exit code ${info.code}`}).`;
-  return EXIT_HINTS[info.code] ? `${base} ${EXIT_HINTS[info.code]}` : base;
+  if (info.error) return tr("Python could not be started ({cmd}): {why}", { cmd, why: info.error.message });
+  const base = tr("The WiWiPhotography service stopped ({code}).", { code: info.signal || info.code });
+  return EXIT_HINTS[info.code] ? `${base} ${tr(EXIT_HINTS[info.code])}` : base;
 }
+
+/** What went wrong, with the last lines of the log for whoever is asked for help. */
+const withLog = (what, file) => `${what}\n\n${tr("The end of the log:")}\n${tail(file)}\n\n${tr("Full log: {file}", { file })}`;
 
 function healthy(port) {
   return new Promise((resolve) => {
@@ -157,12 +165,12 @@ async function waitUntilReady(port, exited, cmd) {
     if (await healthy(port)) return;
     if (!reassured && Date.now() > started + 10_000) {
       reassured = true;
-      showOnSplash("Starting… The first time can take a few minutes.");
+      showOnSplash(tr("Starting… The first time can take a few minutes."));
     }
     const early = await Promise.race([(exited || never).then((info) => ({ info })), new Promise((r) => setTimeout(() => r(null), 300))]);
     if (early) throw new Error(describeExit(early.info, cmd));
   }
-  throw new Error(`The WiWiPhotography service did not start within ${START_TIMEOUT_MS / 1000} seconds.`);
+  throw new Error(tr("The WiWiPhotography service did not start within {seconds} seconds.", { seconds: START_TIMEOUT_MS / 1000 }));
 }
 
 function killBackend() {
@@ -199,7 +207,7 @@ async function prepareModelCache() {
   const target = path.join(app.getPath("userData"), "paddlex");
   const marker = path.join(target, `.copied-${app.getVersion()}`);
   if (!fs.existsSync(marker)) {
-    showOnSplash("Preparing WiWiPhotography for the first time…");
+    showOnSplash(tr("Preparing WiWiPhotography for the first time…"));
     fs.rmSync(target, { recursive: true, force: true });
     await fs.promises.cp(source, target, { recursive: true });
     fs.writeFileSync(marker, "ok");
@@ -207,26 +215,26 @@ async function prepareModelCache() {
   return target;
 }
 
-/** Stop everything. With a title, tell the person what went wrong first. */
+/** Say what went wrong, and stop everything. */
 function shutdown(code, title, message) {
+  // Closed on purpose (maybe while it was still starting), or already told: what fails now only follows from that.
+  if (quitting) return;
   quitting = true;
   killBackend();
-  if (title) {
-    console.error(`${title}: ${message}`);
-    if (!NO_DIALOGS) dialog.showErrorBox(title, message);
-  }
+  console.error(`${title}: ${message}`);
+  if (!NO_DIALOGS) dialog.showErrorBox(title, message);
   app.exit(code);
 }
 
 // ---------- window ----------
 
-const SPLASH =
+const splash = () =>
   "data:text/html;charset=utf-8," +
   encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>WiWiPhotography</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <body style="margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f5f6f4;color:#1c2722">
 <div style="height:48px;background:#17541f;color:#fff;display:flex;align-items:center;padding:0 20px;font-weight:600">WiWiPhotography</div>
-<div style="display:flex;height:calc(100vh - 48px);align-items:center;justify-content:center;color:#66756d">Starting…</div></body>`);
+<div style="display:flex;height:calc(100vh - 48px);align-items:center;justify-content:center;color:#66756d">${tr("Starting…")}</div></body>`);
 
 function showOnSplash(text) {
   win?.webContents.executeJavaScript(`document.body.lastElementChild.textContent = ${JSON.stringify(text)}`).catch(() => {});
@@ -235,7 +243,7 @@ function showOnSplash(text) {
 /** A question before something is lost. True when the person wants to close all the same. */
 function closeAnyway(message, detail, yes) {
   if (NO_DIALOGS) return true;
-  const options = { type: "question", title: "WiWiPhotography", message, detail, buttons: ["Go back", yes], defaultId: 0, cancelId: 0, noLink: true };
+  const options = { type: "question", title: "WiWiPhotography", message, detail, buttons: [tr("Go back"), yes], defaultId: 0, cancelId: 0, noLink: true };
   return dialog.showMessageBoxSync(win, options) === 1;
 }
 
@@ -274,7 +282,7 @@ function createWindow() {
   if (width < 1360 || height < 840 || wasMaximized()) win.maximize();
   win.on("close", (event) => {
     if (beingSaved.size > 0) {
-      if (!closeAnyway("Close while a file is still being saved?", "The file will then be missing from the place you chose.", "Close anyway")) {
+      if (!closeAnyway(tr("Close while a file is still being saved?"), tr("The file will then be missing from the place you chose."), tr("Close anyway"))) {
         event.preventDefault();
         quitting = false;
         return;
@@ -292,7 +300,7 @@ function createWindow() {
   });
   win.webContents.on("will-prevent-unload", (event) => {
     // The page still has something unsaved (useAskBeforeClosing in frontend/src/hooks.ts).
-    if (closeAnyway("Close without saving?", "Something you typed has not been saved yet.", "Close without saving")) {
+    if (closeAnyway(tr("Close without saving?"), tr("Something you typed has not been saved yet."), tr("Close without saving"))) {
       event.preventDefault(); // that is: do not let the page prevent it
     } else quitting = false;
   });
@@ -302,39 +310,67 @@ function createWindow() {
     console.error(`The page stopped: ${reason}`);
     const again = Date.now() - lastPageCrash < 60_000;
     lastPageCrash = Date.now();
-    if (again) shutdown(6, "WiWiPhotography stopped", "The window stopped working twice in a row. Open WiWiPhotography again; what you saved is safe.");
+    if (again) shutdown(6, tr("WiWiPhotography stopped"), tr("The window stopped working twice in a row. Open WiWiPhotography again; what you saved is safe."));
     else win?.loadURL(pageOrigin).catch(() => {});
   });
   win.webContents.on("context-menu", (_event, { isEditable, selectionText, editFlags }) => {
     // Electron has no right-click menu of its own, and for many people that is the way to paste.
     const items = [];
-    if (isEditable) items.push({ role: "undo", enabled: editFlags.canUndo }, { type: "separator" }, { role: "cut", enabled: editFlags.canCut });
-    if (isEditable || selectionText.trim()) items.push({ role: "copy", enabled: editFlags.canCopy });
-    if (isEditable) items.push({ role: "paste", enabled: editFlags.canPaste }, { type: "separator" }, { role: "selectAll" });
+    if (isEditable) items.push(entry("undo", "Undo", { enabled: editFlags.canUndo }), LINE, entry("cut", "Cut", { enabled: editFlags.canCut }));
+    if (isEditable || selectionText.trim()) items.push(entry("copy", "Copy", { enabled: editFlags.canCopy }));
+    if (isEditable) items.push(entry("paste", "Paste", { enabled: editFlags.canPaste }), LINE, entry("selectAll", "Select all"));
     if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: win });
   });
-  win.loadURL(SPLASH);
+  win.loadURL(splash());
 }
 
-/** Electron's standard menu has keys that throw away what was typed: Ctrl+R (load again) and Ctrl+W (close). */
+// ---------- menus ----------
+
+const LINE = { type: "separator" };
+
+/** Something Electron can do by itself. Its own names for these are only in English. */
+const entry = (role, label, more = {}) => ({ role, label: tr(label), ...more });
+
+/**
+ * Made here because Electron's standard menu has keys that throw away what was typed: Ctrl+R (load again) and
+ * Ctrl+W (close). Made again when another language is chosen.
+ */
 function setMenu() {
   const mac = process.platform === "darwin";
+  const appMenu = [
+    entry("about", "About WiWiPhotography"),
+    LINE,
+    entry("services", "Services"),
+    LINE,
+    entry("hide", "Hide WiWiPhotography"),
+    entry("hideOthers", "Hide others"),
+    entry("unhide", "Show all"),
+    LINE,
+    entry("quit", "Quit WiWiPhotography"),
+  ];
+  const editMenu = [
+    entry("undo", "Undo"),
+    entry("redo", "Redo"),
+    LINE,
+    entry("cut", "Cut"),
+    entry("copy", "Copy"),
+    entry("paste", "Paste"),
+    entry("selectAll", "Select all"),
+  ];
+  const viewMenu = [
+    entry("resetZoom", "Normal size"),
+    entry("zoomIn", "Larger"),
+    entry("zoomIn", "Larger", { accelerator: "CommandOrControl+=", visible: false }), // the same key without Shift
+    entry("zoomOut", "Smaller"),
+    // not on Windows: F11 is easily hit by accident, and then the button to close the app is gone
+    ...(mac ? [LINE, entry("togglefullscreen", "Full screen")] : []),
+  ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(mac ? [{ role: "appMenu" }] : []),
-      { role: "editMenu" }, // on a Mac, copy and paste only work with this menu present
-      {
-        label: "View",
-        submenu: [
-          { role: "resetZoom" },
-          { role: "zoomIn" },
-          { role: "zoomIn", accelerator: "CommandOrControl+=", visible: false }, // the same key without Shift
-          { role: "zoomOut" },
-          // not on Windows: F11 is easily hit by accident, and then the button to close the app is gone
-          ...(mac ? [{ type: "separator" }, { role: "togglefullscreen" }] : []),
-        ],
-      },
-      ...(mac ? [{ role: "windowMenu" }] : []),
+      ...(mac ? [{ role: "appMenu", submenu: appMenu }] : []),
+      entry("editMenu", "Edit", { submenu: editMenu }), // on a Mac, copy and paste only work with this menu present
+      entry("viewMenu", "View", { submenu: viewMenu }),
+      ...(mac ? [entry("windowMenu", "Window", { submenu: [entry("minimize", "Minimize"), entry("zoom", "Zoom")] })] : []),
     ]),
   );
 }
@@ -391,12 +427,12 @@ function watchDownloads() {
   });
   ipcMain.handle("open-saved", async (_event, id, how) => {
     const file = savedFiles.get(id);
-    if (!file || !fs.existsSync(file)) return "That file is no longer there.";
+    if (!file || !fs.existsSync(file)) return tr("That file is no longer there.");
     if (how === "folder") {
       shell.showItemInFolder(file);
       return "";
     }
-    return (await shell.openPath(file)) ? "No program on this computer can open this kind of file." : "";
+    return (await shell.openPath(file)) ? tr("No program on this computer can open this kind of file.") : "";
   });
 }
 
@@ -462,11 +498,11 @@ async function openOriginal(url) {
     const problem = await shell.openPath(file);
     if (problem) {
       console.error(`Could not open ${file}: ${problem}`);
-      throw new Error("no program on this computer can open this kind of file.");
+      throw new Error(tr("No program on this computer can open this kind of file."));
     }
   } catch (err) {
     console.error("Open original failed:", err);
-    if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", `The original could not be opened: ${err.message}`);
+    if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", tr("The original could not be opened. {why}", { why: err.message }));
   }
 }
 
@@ -509,7 +545,8 @@ function adoptOldData() {
     console.log(`Copied the data of the earlier version from ${old}`);
   } catch (err) {
     console.error("Could not copy the earlier version's data:", err);
-    if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", `Your earlier projects could not be copied from ${old}.\nThey are still there. ${err.message}`);
+    const what = tr("Your earlier projects could not be copied from {folder}. They are still there. {why}", { folder: old, why: err.message });
+    if (!NO_DIALOGS) dialog.showErrorBox("WiWiPhotography", what);
     app.exit(4); // starting now would create an empty database and hide the old projects for good
   }
 }
@@ -520,6 +557,7 @@ async function main() {
   clearOpenedCopies();
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   setMenu();
+  ipcMain.on("language-chosen", setMenu);
   watchDownloads();
   createWindow();
 
@@ -538,13 +576,11 @@ async function main() {
   try {
     await waitUntilReady(port, exited, cmd);
   } catch (err) {
-    return shutdown(2, "WiWiPhotography could not start", `${err.message}\n\nThe end of the log:\n${tail(log.file)}\n\nFull log: ${log.file}`);
+    return shutdown(2, tr("WiWiPhotography could not start"), withLog(err.message, log.file));
   }
 
   // From here on, a backend that dies is something the person must hear about.
-  exited?.then((info) => {
-    if (!quitting) shutdown(3, "WiWiPhotography stopped", `${describeExit(info, cmd)}\n\nThe end of the log:\n${tail(log.file)}\n\nFull log: ${log.file}`);
-  });
+  exited?.then((info) => shutdown(3, tr("WiWiPhotography stopped"), withLog(describeExit(info, cmd), log.file)));
 
   if (!win) return; // closed while starting
   guardNavigation(win.webContents);
@@ -579,5 +615,5 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(main)
-    .catch((err) => shutdown(5, "WiWiPhotography could not start", `${err.message}\n\nClose other programs and open WiWiPhotography again.`));
+    .catch((err) => shutdown(5, tr("WiWiPhotography could not start"), `${err.message}\n\n${tr("Close other programs and open WiWiPhotography again.")}`));
 }

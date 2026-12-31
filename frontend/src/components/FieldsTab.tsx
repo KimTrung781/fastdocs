@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
+import { rich, tr } from "../i18n";
 import type { PreviewParagraph, TemplateDetail, TemplateField } from "../types";
 
 interface Pending {
@@ -37,6 +38,8 @@ function standsAlone(paragraph: string, needle: string): number[] {
   }
   return found;
 }
+
+const placesText = (n: number) => (n === 1 ? tr("1 place") : tr("{n} places", { n }));
 
 function FieldRow({
   field,
@@ -75,26 +78,31 @@ function FieldRow({
     }
   }
 
+  const sameWords = field.detail.toLowerCase() === field.name.trim().toLowerCase();
   return (
     <li className="field-row">
-      <input aria-label="Field name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
+      <input aria-label={tr("Field name")} maxLength={120} list="detail-names" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
       <span className="field-sample" title={field.sample_value}>
         {field.sample_value}
       </span>
       <span className="field-meta">
         <button className="link-btn" onClick={() => onShow(field.id)}>
-          {field.spots.length} {field.spots.length === 1 ? "place" : "places"}
+          {placesText(field.spots.length)}
         </button>
-        <button className="icon-btn" aria-label={`Delete field ${field.name}`} onClick={remove}>
+        <button className="icon-btn" aria-label={tr("Delete field {name}", { name: field.name })} onClick={remove}>
           <Trash2 size={16} />
         </button>
       </span>
+      {field.detail && (
+        <small className="field-auto">{sameWords ? tr("Filled in from the project") : tr("Filled in from the project: {detail}", { detail: field.detail })}</small>
+      )}
     </li>
   );
 }
 
 export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onChange: (t: TemplateDetail) => void }) {
   const [paras, setParas] = useState<PreviewParagraph[] | null>(null);
+  const [details, setDetails] = useState<string[]>([]); // names that the app fills in from a project
   const [pending, setPending] = useState<Pending | null>(null);
   const [name, setName] = useState("");
   const [everywhere, setEverywhere] = useState(true);
@@ -108,6 +116,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
       .templatePreview(tpl.id)
       .then(setParas)
       .catch((e: Error) => setError(e.message));
+    api.projectDetails().then(setDetails).catch(() => {}); // only suggestions
   }, [tpl.id]);
 
   // paragraph index -> the highlighted spans inside it
@@ -135,7 +144,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
     }
     if (!el || el !== paraOf(range.endContainer)) {
       setPending(null);
-      setError("Select text inside one paragraph.");
+      setError(tr("Select text inside one paragraph."));
       return;
     }
     const before = range.cloneRange();
@@ -173,7 +182,7 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
     e.preventDefault();
     if (!pending || busy) return;
     if (!name.trim()) {
-      setError("Give the field a name.");
+      setError(tr("Give the field a name."));
       return;
     }
     setBusy(true);
@@ -226,12 +235,11 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
       <div>
         {tpl.source_kind !== "docx" && (
           <p className="note">
-            This template was made from a {tpl.source_kind === "pdf" ? "PDF" : "photo or scan"}. WiWiPhotography rebuilt it as a
-            plain Word document, so its fonts and layout differ from the original.
+            {tr("This template was made from a PDF, a photo or a scan. WiWiPhotography rebuilt it as a plain Word document, so its fonts and layout differ from the original.")}
           </p>
         )}
         <div className="preview" ref={previewRef} onMouseDown={(e) => (pressedIn.current = paraOf(e.target as Node))}>
-          {!paras && !error && <p className="muted">Loading…</p>}
+          {!paras && !error && <p className="muted">{tr("Loading…")}</p>}
           {paras?.map((par) => {
             const spots: { s: number; e: number; field?: TemplateField }[] = [...(spotsByPara.get(par.index) ?? [])];
             if (pending && pending.p === par.index && !spots.some((sp) => pending.start < sp.e && sp.s < pending.end)) {
@@ -269,50 +277,57 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
         {pending ? (
           <form className="selbar" onSubmit={makeField}>
             <div className="selbar-text">
-              Selected: <strong>“{pending.text.length > 70 ? `${pending.text.slice(0, 70)}…` : pending.text}”</strong>
+              {rich("Selected: {text}", { text: <strong>“{pending.text.length > 70 ? `${pending.text.slice(0, 70)}…` : pending.text}”</strong> })}
             </div>
             <div className="selbar-row">
               <input
-                aria-label="Name for the new field"
+                aria-label={tr("Name for the new field")}
                 maxLength={120}
-                placeholder="Field name, e.g. Customer name"
+                placeholder={tr("Field name, e.g. Customer name")}
                 list="field-names"
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
               <datalist id="field-names">
-                {tpl.fields.map((f) => (
-                  <option key={f.id} value={f.name} />
+                {[...new Set([...tpl.fields.map((f) => f.name), ...details])].map((n) => (
+                  <option key={n} value={n} />
                 ))}
               </datalist>
               <button className="btn btn-primary" type="submit" disabled={busy}>
-                {sameName ? "Add to field" : "Make field"}
+                {sameName ? tr("Add to field") : tr("Make field")}
               </button>
               <button className="btn btn-quiet" type="button" onClick={() => setPending(null)}>
-                Cancel
+                {tr("Cancel")}
               </button>
             </div>
             <label className="check-row">
               <input type="checkbox" checked={everywhere} onChange={(e) => setEverywhere(e.target.checked)} />
-              Use it everywhere this exact text appears ({places} {places === 1 ? "place" : "places"})
+              {tr("Use it everywhere this exact text appears ({places})", { places: placesText(places) })}
             </label>
-            {sameName && <span className="muted small">A field called “{sameName.name}” exists, so this adds one more place to it.</span>}
+            {sameName && <span className="muted small">{tr("A field called “{name}” exists, so this adds one more place to it.", { name: sameName.name })}</span>}
           </form>
         ) : (
-          <p className="muted small hint">Select text in the document to turn it into a field.</p>
+          <p className="muted small hint">{tr("Select text in the document to turn it into a field.")}</p>
         )}
       </div>
 
       <aside className="fields-panel">
-        <h2>Fields ({tpl.fields.length})</h2>
+        <datalist id="detail-names">
+          {details.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <h2>
+          {tr("Fields")} ({tpl.fields.length})
+        </h2>
         {error && (
           <p className="error small" role="alert">
             {error}
           </p>
         )}
         {tpl.fields.length === 0 ? (
-          <p className="muted small">No fields yet. Select text in the document to make one.</p>
+          <p className="muted small">{tr("No fields yet. Select text in the document to make one.")}</p>
         ) : (
           <ul className="field-list">
             {tpl.fields.map((f) => (
@@ -320,6 +335,11 @@ export default function FieldsTab({ tpl, onChange }: { tpl: TemplateDetail; onCh
             ))}
           </ul>
         )}
+        <p className="muted small hint">
+          {tr("Give a field the name of a project detail, such as {examples}, and the app fills it in when you choose the project.", {
+            examples: `${tr("Contract value")}, ${tr("Contract value in words")}, ${tr("Invoice number")}`,
+          })}
+        </p>
       </aside>
     </div>
   );

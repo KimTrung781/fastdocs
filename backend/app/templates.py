@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import docx_tools, extract, jobs, models, schemas
+from . import autofill, docx_tools, extract, jobs, models, schemas
 from .db import FILES_DIR, get_db
 from .documents import MAX_UPLOAD_BYTES, too_large, unsupported
+from .i18n import tr
 from .textutil import file_stem
 
 router = APIRouter(prefix="/api")
@@ -27,28 +28,22 @@ def _path(t: models.Template) -> Path:
     """The template's Word file."""
     path = FILES_DIR / t.file_path
     if not path.is_file():
-        raise HTTPException(404, "This template's Word file is missing. Delete the template and create it again.")
+        raise HTTPException(404, tr("This template's Word file is missing. Delete the template and create it again."))
     return path
 
 
 def _template(db: Session, template_id: int) -> models.Template:
     t = db.get(models.Template, template_id)
     if t is None:
-        raise HTTPException(404, "Template not found")
+        raise HTTPException(404, tr("Template not found"))
     return t
 
 
 def _field(db: Session, field_id: int) -> models.TemplateField:
     f = db.get(models.TemplateField, field_id)
     if f is None:
-        raise HTTPException(404, "Field not found")
+        raise HTTPException(404, tr("Field not found"))
     return f
-
-
-def _field_out(f: models.TemplateField) -> schemas.TemplateFieldOut:
-    return schemas.TemplateFieldOut(
-        id=f.id, name=f.name, sample_value=f.sample_value, spots=json.loads(f.spots or "[]"), position=f.position
-    )
 
 
 def _out(t: models.Template) -> schemas.TemplateOut:
@@ -59,7 +54,15 @@ def _out(t: models.Template) -> schemas.TemplateOut:
 
 
 def _detail(t: models.Template) -> schemas.TemplateDetail:
-    return schemas.TemplateDetail(**_out(t).model_dump(), fields=[_field_out(f) for f in t.fields])
+    details = autofill.details_of(t)
+    fields = [
+        schemas.TemplateFieldOut(
+            id=f.id, name=f.name, sample_value=f.sample_value, spots=json.loads(f.spots or "[]"), position=f.position,
+            detail=tr(details[f.id].label) if f.id in details else "",
+        )
+        for f in t.fields
+    ]
+    return schemas.TemplateDetail(**_out(t).model_dump(), fields=fields)
 
 
 def _name_taken(t: models.Template, name: str, except_id: int | None = None) -> models.TemplateField | None:
@@ -85,7 +88,7 @@ def _docx_from_scan(data: bytes, ext: str) -> bytes:
     finally:
         Path(tmp).unlink(missing_ok=True)
     if not lines:
-        raise ValueError("Nothing could be read from this document")
+        raise HTTPException(422, tr("Nothing could be read from this document."))
     return docx_tools.docx_from_lines(lines)
 
 
@@ -98,7 +101,7 @@ def create_template(
 ):
     name = docx_tools.nfc(name).strip()
     if not name:
-        raise HTTPException(400, "Give the template a name")
+        raise HTTPException(400, tr("Give the template a name to continue."))
     original = os.path.basename((file.filename or "").replace("\\", "/")) or "template"
     ext = Path(original).suffix.lower()
     if ext not in extract.ALLOWED_EXT:
@@ -112,11 +115,13 @@ def create_template(
         try:
             Document(io.BytesIO(data))
         except Exception:  # noqa: BLE001
-            raise HTTPException(400, "That does not look like a valid Word (.docx) file") from None
+            raise HTTPException(400, tr("That does not look like a valid Word (.docx) file.")) from None
         docx_bytes = data
     else:
         try:
             docx_bytes = jobs.run_scan(_docx_from_scan, data, ext)
+        except HTTPException:
+            raise
         except Exception as e:  # noqa: BLE001
             raise HTTPException(422, jobs.friendly_error(e)) from e
 
@@ -179,22 +184,22 @@ def add_field(template_id: int, body: schemas.FieldIn, db: Session = Depends(get
     t = _template(db, template_id)
     name = docx_tools.nfc(body.name).strip()
     if not name:
-        raise HTTPException(400, "Give the field a name.")
+        raise HTTPException(400, tr("Give the field a name."))
     text = docx_tools.paragraph_text_at(_path(t), body.p)
     if text is None:
-        raise HTTPException(400, "That paragraph does not exist")
+        raise HTTPException(400, tr("That paragraph does not exist."))
     start, end = body.start, min(body.end, len(text))
     selected = text[start:end]
     start, end = start + len(selected) - len(selected.lstrip()), end - (len(selected) - len(selected.rstrip()))
     if end <= start:
-        raise HTTPException(400, "Select some text first")
+        raise HTTPException(400, tr("Select some text first."))
     needle = text[start:end]
 
     chosen = {"p": body.p, "s": start, "e": end}
     spots = docx_tools.find_all(_path(t), needle, chosen) if body.scope == "all" else [chosen]
     existing = [(f, sp) for f in t.fields for sp in json.loads(f.spots)]
     if any(docx_tools.overlaps(chosen, sp) for _, sp in existing):
-        raise HTTPException(409, "That text is already part of a field")
+        raise HTTPException(409, tr("That text is already part of a field."))
     spots = [sp for sp in spots if not any(docx_tools.overlaps(sp, other) for _, other in existing)]
 
     field = _name_taken(t, name)
@@ -213,9 +218,9 @@ def rename_field(field_id: int, body: schemas.FieldPatch, db: Session = Depends(
     f = _field(db, field_id)
     name = docx_tools.nfc(body.name).strip()
     if not name:
-        raise HTTPException(400, "A field needs a name")
+        raise HTTPException(400, tr("Give the field a name."))
     if _name_taken(f.template, name, except_id=f.id):
-        raise HTTPException(409, f'Another field is already called "{name}"')
+        raise HTTPException(409, tr('Another field is already called "{name}".', name=name))
     f.name = name
     db.commit()
     return _detail(f.template)
@@ -234,7 +239,22 @@ def delete_field(field_id: int, db: Session = Depends(get_db)):
     return _detail(t)
 
 
-# ---------- generate ----------
+# ---------- fill in and generate ----------
+
+@router.get("/project-details", response_model=list[str])
+def project_details():
+    """The names that a field can have to be filled with one of a project's details."""
+    return [tr(d.label) for d in autofill.DETAILS]
+
+
+@router.get("/templates/{template_id}/fill", response_model=list[schemas.FilledField])
+def fill_from_project(template_id: int, project_id: int, db: Session = Depends(get_db)):
+    t = _template(db, template_id)
+    p = db.get(models.Project, project_id)
+    if p is None:
+        raise HTTPException(404, tr("Project not found"))
+    return autofill.fill(t, p, db.get(models.Quote, p.quote_id) if p.quote_id else None)
+
 
 def _safe_filename(name: str, fallback: str) -> str:
     name = name.strip()

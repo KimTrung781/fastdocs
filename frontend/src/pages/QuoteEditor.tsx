@@ -11,6 +11,7 @@ import { ask } from "../ask";
 import { wrongDay } from "../dates";
 import { readyText } from "../desktop";
 import { useAskBeforeLeaving, useStillHere } from "../hooks";
+import { tr } from "../i18n";
 
 /** Quantity and price are kept as typed text, so "12." or an empty box is possible while typing. */
 interface Row {
@@ -36,6 +37,7 @@ const addDays = (iso: string, days: number) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 };
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 function split(q: Quote): { head: Head; rows: Row[]; rate: string } {
   const { items, vat_rate, customer_name, contact, customer_id, quote_number, quote_date, valid_date } = q;
@@ -81,9 +83,11 @@ export default function QuoteEditor() {
     setSaved(JSON.stringify(body(s.head, s.rows, s.rate)));
   }
 
+  const loadNumbers = () => api.listQuotes().then((all) => setOthers(all.map((q) => ({ id: q.id, number: q.quote_number })))).catch(() => {});
+
   useEffect(() => {
     api.listProjects().then(setProjects).catch(() => {}); // only used for suggestions
-    api.listQuotes().then((all) => setOthers(all.map((q) => ({ id: q.id, number: q.quote_number })))).catch(() => {});
+    void loadNumbers();
     if (id !== null) {
       api.getQuote(id).then(show).catch((e: Error) => setError(e.message));
       return;
@@ -114,17 +118,17 @@ export default function QuoteEditor() {
   }, []);
 
   const unsaved = head !== null && JSON.stringify(body(head, rows, rate)) !== saved;
-  useAskBeforeLeaving(unsaved, "Leave without saving this quotation?");
+  useAskBeforeLeaving(unsaved, tr("Leave without saving this quotation?"));
 
   if (!head)
     return (
       <div className="page">
         {error ? (
           <p className="error" role="alert">
-            {error} <Link to="/quotes">Back to quotations</Link>
+            {error} <Link to="/quotes">{tr("Back to quotations")}</Link>
           </p>
         ) : (
-          <p className="muted">Loading…</p>
+          <p className="muted">{tr("Loading…")}</p>
         )}
       </div>
     );
@@ -145,10 +149,10 @@ export default function QuoteEditor() {
   };
 
   async function save(): Promise<number> {
-    if (!head!.quote_date) throw new Error("Choose the quote date.");
-    const wrong = wrongDay({ "Quote date": head!.quote_date, "Valid date": head!.valid_date });
+    if (!head!.quote_date) throw new Error(tr("Choose the quote date."));
+    const wrong = wrongDay({ [tr("Quote date")]: head!.quote_date, [tr("Valid date")]: head!.valid_date });
     if (wrong) throw new Error(wrong);
-    if (current.vat_rate > 100) throw new Error("VAT must be between 0 and 100 percent.");
+    if (current.vat_rate > 100) throw new Error(tr("VAT must be between 0 and 100 percent."));
     if (id !== null && !dirty) return id;
     const q = id === null ? await api.createQuote(current) : await api.updateQuote(id, current);
     show(q);
@@ -184,8 +188,28 @@ export default function QuoteEditor() {
       return "";
     });
 
+  // The same once more, as a new quotation: for another customer, or with other prices. It is not saved until the person
+  // says so. What is on the screen belongs to the first one, so that is saved before.
+  const duplicate = () =>
+    run(async () => {
+      await save();
+      const { quote_number } = await api.quoteDefaults();
+      if (!stillHere.current) return "";
+      const today = todayIso();
+      const valid_date = head!.valid_date ? addDays(today, daysBetween(head!.quote_date, head!.valid_date)) : null;
+      setId(null);
+      setLinked(null);
+      setWords("");
+      setHead((now) => ({ ...now!, quote_number, quote_date: today, valid_date }));
+      setSaved("");
+      void loadNumbers(); // the first one may be new in there
+      navigate("/quotes/new");
+      document.querySelector(".main")?.scrollTo(0, 0);
+      return tr("This is a copy. Change what is different, then save or export it.");
+    });
+
   async function remove() {
-    if (id === null || !(await ask("Delete this quotation? This can't be undone.", "Delete"))) return;
+    if (id === null || !(await ask(tr("Delete this quotation? This can't be undone."), tr("Delete")))) return;
     setBusy(true);
     try {
       await api.deleteQuote(id);
@@ -208,30 +232,30 @@ export default function QuoteEditor() {
       <div className="page-head">
         <div className="title-block">
           <Link className="crumb" to="/quotes">
-            Quotations
+            {tr("Quotations")}
           </Link>
-          <h1>{id === null ? "New quotation" : `Quotation ${head.quote_number}`}</h1>
+          <h1>{id === null ? tr("New quotation") : tr("Quotation {number}", { number: head.quote_number })}</h1>
         </div>
       </div>
 
       <div className="fields fields-3">
-        {field("Customer name", "customer_name")}
-        {field("Contact", "contact")}
-        {field("Customer ID", "customer_id")}
+        {field(tr("Customer name"), "customer_name")}
+        {field(tr("Contact"), "contact")}
+        {field(tr("Customer ID"), "customer_id")}
         <div className="field">
-          {field("Quote number", "quote_number")}
-          {usedTwice && <small className="warn">Another quotation has this number too.</small>}
+          {field(tr("Quote number"), "quote_number")}
+          {usedTwice && <small className="warn">{tr("Another quotation has this number too.")}</small>}
         </div>
         <label>
-          Quote date
+          {tr("Quote date")}
           <DateField value={head.quote_date} onChange={(quote_date) => set({ quote_date })} />
         </label>
         <label>
-          Valid date
+          {tr("Valid date")}
           <DateField min={head.quote_date} value={head.valid_date ?? ""} onChange={(valid_date) => set({ valid_date })} />
         </label>
         <label>
-          Project
+          {tr("Project")}
           <input list="quote-projects" maxLength={200} value={head.project_name} onChange={(e) => set({ project_name: e.target.value })} />
           <datalist id="quote-projects">
             {projects.map((p) => (
@@ -239,29 +263,29 @@ export default function QuoteEditor() {
             ))}
           </datalist>
         </label>
-        {field("Estimated shooting time", "shooting_time")}
-        {field("Prepared by", "prepared_by")}
-        <ServiceTypeField value={head.service_type} onChange={(v) => set({ service_type: v })} hint="For the project; not printed on the sheet." />
+        {field(tr("Estimated shooting time"), "shooting_time")}
+        {field(tr("Prepared by"), "prepared_by")}
+        <ServiceTypeField value={head.service_type} onChange={(v) => set({ service_type: v })} hint={tr("For the project; not printed on the sheet.")} />
       </div>
 
-      <h2>Items</h2>
+      <h2>{tr("Items")}</h2>
       <div className="table-wrap">
         <table className="table quote-items">
           <thead>
             <tr>
-              <th style={{ width: 34 }}>No</th>
-              <th>Description</th>
-              <th style={{ width: 104 }}>Unit</th>
+              <th style={{ width: 34 }}>{tr("No")}</th>
+              <th>{tr("Description")}</th>
+              <th style={{ width: 104 }}>{tr("Unit")}</th>
               <th style={{ width: 90 }} className="num">
-                Qty
+                {tr("Qty")}
               </th>
               <th style={{ width: 150 }} className="num">
-                Unit price (VND)
+                {tr("Unit price")} (VND)
               </th>
               <th style={{ width: 160 }} className="num">
-                Total
+                {tr("Total|items")}
               </th>
-              <th style={{ width: 44 }} aria-label="Remove" />
+              <th style={{ width: 44 }} aria-label={tr("Remove")} />
             </tr>
           </thead>
           <tbody>
@@ -269,16 +293,16 @@ export default function QuoteEditor() {
               <tr key={r.key}>
                 <td className="muted">{i + 1}</td>
                 <td>
-                  <input aria-label={`Description ${i + 1}`} maxLength={300} value={r.description} onChange={(e) => setRow(r.key, { description: e.target.value })} />
+                  <input aria-label={`${tr("Description")} ${i + 1}`} maxLength={300} value={r.description} onChange={(e) => setRow(r.key, { description: e.target.value })} />
                 </td>
                 <td>
-                  <input aria-label={`Unit ${i + 1}`} maxLength={40} value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} />
+                  <input aria-label={`${tr("Unit")} ${i + 1}`} maxLength={40} value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} />
                 </td>
                 <td>
                   <FormattedInput
                     className="num"
                     inputMode="decimal"
-                    aria-label={`Quantity ${i + 1}`}
+                    aria-label={`${tr("Quantity")} ${i + 1}`}
                     format={asQty}
                     typed={/[\d.,]/}
                     value={r.qty}
@@ -289,7 +313,7 @@ export default function QuoteEditor() {
                   <FormattedInput
                     className="num"
                     inputMode="numeric"
-                    aria-label={`Unit price ${i + 1}`}
+                    aria-label={`${tr("Unit price")} ${i + 1}`}
                     format={asPrice}
                     value={r.price}
                     onChange={(price) => setRow(r.key, { price })}
@@ -299,7 +323,7 @@ export default function QuoteEditor() {
                   {fmtVnd(lineTotal(current.items[i]))}
                 </td>
                 <td>
-                  <button className="icon-btn" aria-label={`Remove item ${i + 1}`} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>
+                  <button className="icon-btn" aria-label={tr("Remove item {n}", { n: i + 1 })} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>
                     <X size={16} />
                   </button>
                 </td>
@@ -310,39 +334,38 @@ export default function QuoteEditor() {
       </div>
       <div className="quote-below">
         <button className="btn btn-quiet" disabled={rows.length >= 100} onClick={() => setRows([...rows, row()])}>
-          Add item
+          {tr("Add item")}
         </button>
         <dl className="sums">
-          <dt>Total amount</dt>
+          <dt>{tr("Total amount")}</dt>
           <dd>{fmtVnd(amount)}</dd>
           <dt>
-            VAT
-            <FormattedInput aria-label="VAT percent" inputMode="decimal" format={asRate} typed={/[\d.,]/} value={rate} onChange={setRate} />%
+            {tr("VAT")}
+            <FormattedInput aria-label={tr("VAT percent")} inputMode="decimal" format={asRate} typed={/[\d.,]/} value={rate} onChange={setRate} />%
           </dt>
           <dd>{fmtVnd(vat)}</dd>
-          <dt className="grand">Grand total</dt>
+          <dt className="grand">{tr("Grand total")}</dt>
           <dd className="grand">{fmtVnd(amount + vat)}</dd>
         </dl>
       </div>
 
       {linked && linked.value !== amount + vat && (
         <p className="note">
-          The project made from this quotation has a contract value of {fmtVnd(linked.value)}. If the price changed, update it in the
-          project.
+          {tr("The project made from this quotation has a contract value of {amount}. If the price changed, update it in the project.", { amount: fmtVnd(linked.value) })}
         </p>
       )}
 
-      <h2>On the printed sheet</h2>
+      <h2>{tr("On the printed sheet")}</h2>
       <div className="fields">
         <label className="wide">
-          Important notes (one per line)
+          {tr("Important notes (one per line)")}
           <textarea rows={5} maxLength={4000} value={head.notes} onChange={(e) => set({ notes: e.target.value })} />
         </label>
         <label>
-          Amount in words
+          {tr("Amount in words")}
           <select value={head.words_language} onChange={(e) => set({ words_language: e.target.value as "vi" | "en" })}>
-            <option value="vi">Vietnamese</option>
-            <option value="en">English</option>
+            <option value="vi">{tr("Vietnamese")}</option>
+            <option value="en">{tr("English")}</option>
           </select>
         </label>
       </div>
@@ -350,26 +373,31 @@ export default function QuoteEditor() {
 
       <div className="actions">
         <button className="btn btn-primary" disabled={busy} onClick={() => exportAs("pdf")}>
-          Export PDF
+          {tr("Export PDF")}
         </button>
         <button className="btn btn-primary" disabled={busy} onClick={() => exportAs("xlsx")}>
-          Export Excel
+          {tr("Export Excel")}
         </button>
         {linked ? (
           <Link className="btn btn-quiet" to={`/projects?open=${linked.id}&tab=details`}>
-            Open project
+            {tr("Open project")}
           </Link>
         ) : (
           <button className="btn btn-quiet" disabled={busy} onClick={createProject}>
-            Create project
+            {tr("Create project")}
           </button>
         )}
-        <button className="btn btn-quiet" disabled={busy || (id !== null && !dirty)} onClick={() => run(async () => (await save(), "Saved."))}>
-          Save
+        <button className="btn btn-quiet" disabled={busy || (id !== null && !dirty)} onClick={() => run(async () => (await save(), tr("Saved.")))}>
+          {tr("Save")}
         </button>
         {id !== null && (
+          <button className="btn btn-quiet" disabled={busy} title={tr("Make a new quotation that starts as a copy of this one")} onClick={duplicate}>
+            {tr("Duplicate")}
+          </button>
+        )}
+        {id !== null && (
           <button className="btn btn-danger" disabled={busy} onClick={remove}>
-            Delete
+            {tr("Delete")}
           </button>
         )}
         {error && (

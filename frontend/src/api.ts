@@ -1,8 +1,11 @@
+import { tr } from "./i18n";
+import type { Language } from "./i18n";
 import type {
   BackupInfo,
   Counts,
   DashboardData,
   Doc,
+  FilledField,
   Param,
   PeriodKind,
   PreviewParagraph,
@@ -17,15 +20,6 @@ import type {
   TemplateDetail,
 } from "./types";
 
-/** The server's words for what was wrong. A list comes from its checks on what was typed. */
-function problem(detail: unknown): string {
-  if (typeof detail === "string") return detail;
-  if (!Array.isArray(detail) || detail.length === 0) return "";
-  const { msg = "", loc = [] } = detail[0] as { msg?: string; loc?: (string | number)[] };
-  if (msg.startsWith("Value error, ")) return msg.slice("Value error, ".length);
-  return `Check the ${String(loc[loc.length - 1] ?? "form").replace(/_/g, " ")}: ${msg}`;
-}
-
 async function call(path: string, init?: RequestInit): Promise<Response> {
   const isForm = init?.body instanceof FormData; // the browser sets the multipart header itself
   let res: Response;
@@ -38,18 +32,18 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
     // nothing came back at all; with a file to send, the usual reason is that it can no longer be read
     throw new Error(
       init?.body instanceof Blob || isForm
-        ? "The file could not be sent. Check that it is still there (for example, that the USB drive is plugged in) and choose it again."
-        : "WiWiPhotography did not answer. Close the app and open it again.",
+        ? tr("The file could not be sent. Check that it is still there (for example, that the USB drive is plugged in) and choose it again.")
+        : tr("WiWiPhotography did not answer. Close the app and open it again."),
     );
   }
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail: unknown; // the server's words for what was wrong
     try {
-      detail = problem((await res.json()).detail) || detail;
+      detail = (await res.json()).detail;
     } catch {
-      /* keep statusText */
+      /* it had none */
     }
-    throw new Error(detail || `Request failed (${res.status})`);
+    throw new Error(typeof detail === "string" && detail ? detail : tr("That did not work (error {code}).", { code: res.status }));
   }
   return res;
 }
@@ -100,6 +94,9 @@ export interface ProjectFields {
 export const documentFileUrl = (id: number) => `/api/documents/${id}/file`;
 
 export const api = {
+  language: () => request<{ language: Language }>("/language"),
+  chooseLanguage: (language: Language) => request<{ language: Language }>("/language", json("PUT", { language })),
+
   dashboard: () => request<DashboardData>("/dashboard"),
   rescuedSeen: () => request<void>("/rescued/seen", { method: "POST" }),
 
@@ -152,6 +149,9 @@ export const api = {
     request<TemplateDetail>(`/templates/${id}/fields`, json("POST", body)),
   renameTemplateField: (fieldId: number, name: string) =>
     request<TemplateDetail>(`/template-fields/${fieldId}`, json("PATCH", { name })),
+  /** The names a field can have to be filled in from a project's details. */
+  projectDetails: () => request<string[]>("/project-details"),
+  fillFromProject: (id: number, projectId: number) => request<FilledField[]>(`/templates/${id}/fill?project_id=${projectId}`),
   deleteTemplateField: (fieldId: number) => request<TemplateDetail>(`/template-fields/${fieldId}`, { method: "DELETE" }),
   downloadGenerated: (id: number, values: Record<string, string>, filename: string) =>
     download(`/templates/${id}/generate`, json("POST", { values, filename })),

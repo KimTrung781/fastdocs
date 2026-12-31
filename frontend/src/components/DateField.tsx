@@ -1,6 +1,7 @@
 import { CalendarDays } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dayText, isDay, parseDay } from "../dates";
+import { tr } from "../i18n";
 
 interface Props {
   /** "2026-12-31", or "" */
@@ -53,7 +54,7 @@ export default function DateField({ value, onChange, disabled, min }: Props) {
         <input
           type="text"
           inputMode="numeric"
-          placeholder={disabled ? undefined : "dd/mm/yyyy"}
+          placeholder={disabled ? undefined : tr("dd/mm/yyyy")}
           maxLength={20}
           disabled={disabled}
           aria-invalid={wrong || undefined}
@@ -62,7 +63,7 @@ export default function DateField({ value, onChange, disabled, min }: Props) {
           onBlur={leave}
         />
         {/* a convenience for the mouse; from the keyboard the day is typed */}
-        <button type="button" tabIndex={-1} aria-hidden="true" title="Pick from a calendar" disabled={disabled} onClick={() => calendar.current?.showPicker()}>
+        <button type="button" tabIndex={-1} aria-hidden="true" title={tr("Pick from a calendar")} disabled={disabled} onClick={() => calendar.current?.showPicker()}>
           <CalendarDays size={16} />
         </button>
         <input
@@ -80,7 +81,7 @@ export default function DateField({ value, onChange, disabled, min }: Props) {
           }}
         />
       </span>
-      {wrong && <small className="error">Type the day like 31/12/2026.</small>}
+      {wrong && <small className="error">{tr("Type the day like 31/12/2026.")}</small>}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { STATUSES, STATUS_LABEL, amountOf, amountText, asAmount, fmtDate, fmtVnd, todayIso } from "../types";
+import { STATUSES, amountOf, amountText, asAmount, fmtDate, fmtVnd, statusLabel, todayIso } from "../types";
 import type { Project, Status, Tab } from "../types";
 import DateField from "./DateField";
 import DocumentsTab from "./DocumentsTab";
@@ -11,6 +11,8 @@ import ServiceTypeField from "./ServiceTypeField";
 import { ask, asking } from "../ask";
 import { isDay, wrongDay } from "../dates";
 import { useAskBeforeClosing } from "../hooks";
+import { tr } from "../i18n";
+import type { Text } from "../i18n";
 
 interface Props {
   id: number;
@@ -21,17 +23,17 @@ interface Props {
 
 // each payment: its day, its amount, and the status that means it has been made
 const PAYMENTS = [
-  { day: "first_payment_at", amount: "first_payment_amount", status: "first_payment_done", label: "1st payment" },
-  { day: "second_payment_at", amount: "second_payment_amount", status: "second_payment_done", label: "2nd payment" },
+  { day: "first_payment_at", amount: "first_payment_amount", status: "first_payment_done", dayLabel: "1st payment date", amountLabel: "1st payment amount" },
+  { day: "second_payment_at", amount: "second_payment_amount", status: "second_payment_done", dayLabel: "2nd payment date", amountLabel: "2nd payment amount" },
 ] as const;
 
 const NOT_FILLED = { first_payment_at: false, second_payment_at: false };
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS = [
   { id: "details", label: "Details" },
   { id: "documents", label: "Documents" },
   { id: "parameters", label: "Parameters" },
-];
+] as const satisfies { id: Tab; label: Text }[];
 
 export default function ProjectModal({ id, initialTab = "details", onClose, onChanged }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -123,7 +125,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
     // On the other tabs a box saves its text when it is left. Closing with Esc or a click beside the window does not
     // leave it, so that is done here.
     if (tab !== "details") (document.activeElement as HTMLElement | null)?.blur();
-    if (dirty && !(await ask("Close without saving your changes?", "Close without saving"))) return;
+    if (dirty && !(await ask(tr("Close without saving your changes?"), tr("Close without saving")))) return;
     onClose();
   }, [dirty, onClose, tab]);
 
@@ -159,14 +161,14 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
 
   async function save() {
     if (!form.name.trim()) {
-      setError("Give the project a name before saving.");
+      setError(tr("Give the project a name to continue."));
       return;
     }
     const wrong = wrongDay({
-      "Day started": form.started_at,
-      "Day ended": form.ended_at,
-      "1st payment date": form.first_payment_at,
-      "2nd payment date": form.second_payment_at,
+      [tr("Day started")]: form.started_at,
+      [tr("Day ended")]: form.ended_at,
+      [tr("1st payment date")]: form.first_payment_at,
+      [tr("2nd payment date")]: form.second_payment_at,
     });
     if (wrong) {
       setError(wrong);
@@ -208,7 +210,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
   }
 
   async function remove() {
-    if (!project || !(await ask(`Delete "${project.name}" and its documents? This can't be undone.`, "Delete project"))) return;
+    if (!project || !(await ask(tr('Delete "{name}" and its documents? This can\'t be undone.', { name: project.name }), tr("Delete project")))) return;
     setBusy(true);
     try {
       await api.deleteProject(id);
@@ -241,8 +243,8 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
     >
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
         <div className="dialog-head">
-          <h2 id="dlg-title">{project ? project.name : "Project"}</h2>
-          <button className="icon-btn" onClick={requestClose} aria-label="Close">
+          <h2 id="dlg-title">{project ? project.name : tr("Project")}</h2>
+          <button className="icon-btn" onClick={requestClose} aria-label={tr("Close")}>
             <X size={18} />
           </button>
         </div>
@@ -257,13 +259,13 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
               >
-                {t.label}
+                {tr(t.label)}
               </button>
             ))}
           </div>
         )}
 
-        {!project && !error && <p className="muted pad">Loading…</p>}
+        {!project && !error && <p className="muted pad">{tr("Loading…")}</p>}
         {error && (
           <p className="error pad" role="alert">
             {error}
@@ -276,25 +278,25 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
               <>
                 <section className="fields fields-3">
                   <label className="wide">
-                    Name
+                    {tr("Name")}
                     <input autoFocus maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                   </label>
                   <label>
-                    Status
+                    {tr("Status")}
                     <select value={form.status} onChange={(e) => changeStatus(e.target.value as Status)}>
                       {STATUSES.map((s) => (
                         <option key={s} value={s}>
-                          {STATUS_LABEL[s]}
+                          {statusLabel(s)}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label>
-                    Day started
+                    {tr("Day started")}
                     <DateField value={form.started_at} onChange={(started_at) => setForm({ ...form, started_at })} />
                   </label>
                   <label>
-                    Day ended
+                    {tr("Day ended")}
                     <DateField
                       value={form.ended_at}
                       min={form.started_at}
@@ -305,11 +307,11 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                   <ServiceTypeField value={form.service_type} onChange={(v) => setForm({ ...form, service_type: v })} />
                 </section>
 
-                <section className="payments" aria-label="Payment">
-                  <h3>Payment</h3>
+                <section className="payments" aria-label={tr("Payment")}>
+                  <h3>{tr("Payment")}</h3>
                   <div className="fields fields-2">
                     <label>
-                      Contract value (VND)
+                      {tr("Contract value")} (VND)
                       <FormattedInput
                         inputMode="numeric"
                         format={asAmount}
@@ -318,7 +320,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                       />
                     </label>
                     <label>
-                      Invoice number
+                      {tr("Invoice number")}
                       <input
                         maxLength={60}
                         value={form.invoice_number}
@@ -329,7 +331,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                       <Fragment key={payment.day}>
                         <div className="field">
                           <label>
-                            {payment.label} date
+                            {tr(payment.dayLabel)}
                             <DateField
                               value={form[payment.day]}
                               onChange={(day) => {
@@ -338,14 +340,14 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                               }}
                             />
                           </label>
-                          {autoFilled[payment.day] && <small className="muted">Filled in with today. Change it if needed.</small>}
+                          {autoFilled[payment.day] && <small className="muted">{tr("Filled in with today. Change it if needed.")}</small>}
                           {isDay(form[payment.day]) && form[payment.day] > today && (
-                            <small className="warn">This day is still to come, so it does not count as received yet.</small>
+                            <small className="warn">{tr("This day is still to come, so it does not count as received yet.")}</small>
                           )}
                         </div>
                         <div className="field">
                           <label>
-                            {payment.label} amount (VND)
+                            {tr(payment.amountLabel)} (VND)
                             <FormattedInput
                               inputMode="numeric"
                               format={asAmount}
@@ -354,7 +356,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                             />
                           </label>
                           {amountOf(form[payment.amount]) > 0 && !form[payment.day] && (
-                            <small className="warn">Counted as received once its date is entered.</small>
+                            <small className="warn">{tr("Counted as received once its date is entered.")}</small>
                           )}
                         </div>
                       </Fragment>
@@ -362,19 +364,19 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                   </div>
                   <p className="money-line" data-testid="money-line">
                     {value === 0 && received === 0 && (
-                      <span className="muted">Enter the contract value to see what is still owed.</span>
+                      <span className="muted">{tr("Enter the contract value to see what is still owed.")}</span>
                     )}
-                    {received > 0 && <span>Received {fmtVnd(received)}</span>}
-                    {value > 0 && received <= value && <strong>Still owed {fmtVnd(value - received)}</strong>}
+                    {received > 0 && <span>{tr("Received {amount}", { amount: fmtVnd(received) })}</span>}
+                    {value > 0 && received <= value && <strong>{tr("Still owed {amount}", { amount: fmtVnd(value - received) })}</strong>}
                     {value > 0 && received > value && (
-                      <span className="warn">That is {fmtVnd(received - value)} more than the contract value.</span>
+                      <span className="warn">{tr("That is {amount} more than the contract value.", { amount: fmtVnd(received - value) })}</span>
                     )}
                   </p>
                 </section>
 
                 <section className="fields">
                   <label className="wide">
-                    Description
+                    {tr("Description")}
                     <textarea
                       rows={4}
                       value={form.description}
@@ -383,7 +385,7 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
                   </label>
                 </section>
                 <p className="muted small">
-                  Created {fmtDate(project.created_at)}. Last changed {fmtDate(project.updated_at)}.
+                  {tr("Created {created}. Last changed {changed}.", { created: fmtDate(project.created_at), changed: fmtDate(project.updated_at) })}
                 </p>
               </>
             )}
@@ -395,10 +397,10 @@ export default function ProjectModal({ id, initialTab = "details", onClose, onCh
         {project && tab === "details" && (
           <div className="dialog-foot">
             <button className="btn btn-danger" onClick={remove} disabled={busy}>
-              Delete project
+              {tr("Delete project")}
             </button>
             <button className="btn btn-primary" onClick={save} disabled={busy || !dirty}>
-              Save changes
+              {tr("Save changes")}
             </button>
           </div>
         )}

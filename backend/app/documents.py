@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from . import jobs, models, schemas
 from .db import FILES_DIR, get_db
 from .extract import ALLOWED_EXT
+from .i18n import tr
 from .textutil import nfc
 
 router = APIRouter(prefix="/api")
@@ -29,14 +30,14 @@ _filling_a_place = threading.Lock()  # two files sent to the same place at once 
 def _project(db: Session, project_id: int) -> models.Project:
     p = db.get(models.Project, project_id)
     if p is None:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, tr("Project not found"))
     return p
 
 
 def _document(db: Session, doc_id: int) -> models.Document:
     d = db.get(models.Document, doc_id)
     if d is None:
-        raise HTTPException(404, "Document not found")
+        raise HTTPException(404, tr("Document not found"))
     return d
 
 
@@ -51,16 +52,16 @@ def remove_document(db: Session, doc: models.Document) -> None:
 
 
 def too_large() -> str:
-    return f"This file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, the most that can be added. Save a smaller copy and add that one."
+    return tr("This file is larger than {size} MB, the most that can be added. Save a smaller copy and add that one.", size=MAX_UPLOAD_BYTES // (1024 * 1024))
 
 
 def unsupported(name: str) -> str:
     """Why this kind of file is refused, and what to do instead."""
     ext = Path(name).suffix.lower()
     if ext in (".doc", ".rtf", ".odt"):
-        return f"{ext} files can't be read. Open the file in Word, choose Save As, pick Word document (.docx), and use that one."
-    kinds = "Use a PDF, a Word file (.docx) or a picture (JPG, PNG, HEIC, TIFF, WebP, BMP)."
-    return f"{ext} files can't be read. {kinds}" if ext else f"This file's name has no ending such as .pdf, so its kind is unknown. {kinds}"
+        return tr("{ext} files can't be read. Open the file in Word, choose Save As, pick Word document (.docx), and use that one.", ext=ext)
+    why = tr("{ext} files can't be read.", ext=ext) if ext else tr("This file's name has no ending such as .pdf, so its kind is unknown.")
+    return f"{why} {tr('Use a PDF, a Word file (.docx) or a picture (JPG, PNG, HEIC, TIFF, WebP, BMP).')}"
 
 
 def short_name(name: str) -> str:
@@ -90,7 +91,7 @@ def upload_document(
 ):
     _project(db, project_id)
     if not 1 <= slot <= DOC_SLOTS:
-        raise HTTPException(400, f"Slot must be between 1 and {DOC_SLOTS}")
+        raise HTTPException(400, tr("A project has places for {max} documents.", max=DOC_SLOTS))
     original = short_name(nfc(os.path.basename((file.filename or "").replace("\\", "/")) or "document"))
     ext = Path(original).suffix.lower()
     if ext not in ALLOWED_EXT:
@@ -108,11 +109,11 @@ def upload_document(
                     raise HTTPException(413, too_large())
                 out.write(chunk)
         if size == 0:
-            raise HTTPException(400, "This file is empty (0 KB). If it is kept in Google Drive or OneDrive, open it once so that it is downloaded, then add it again.")
+            raise HTTPException(400, tr("This file is empty (0 KB). If it is kept in Google Drive or OneDrive, open it once so that it is downloaded, then add it again."))
     except Exception as e:
         (folder / stored).unlink(missing_ok=True)  # not half a file
         if isinstance(e, OSError) and e.errno == errno.ENOSPC:
-            raise HTTPException(507, DISK_FULL) from e
+            raise HTTPException(507, tr(DISK_FULL)) from e
         raise
 
     with _filling_a_place:
@@ -174,7 +175,7 @@ def document_file(doc_id: int, db: Session = Depends(get_db)):
     doc = _document(db, doc_id)
     path = FILES_DIR / doc.file_path
     if not doc.file_path or not path.exists():
-        raise HTTPException(404, "The stored file is missing")
+        raise HTTPException(404, tr("The stored file is missing"))
     return FileResponse(
         path,
         media_type=mimetypes.guess_type(doc.file_name)[0] or "application/octet-stream",
@@ -204,7 +205,7 @@ def create_param(project_id: int, body: schemas.ParamIn, db: Session = Depends(g
     if body.document_id is not None:
         doc = _document(db, body.document_id)
         if doc.project_id != project_id:
-            raise HTTPException(400, "That document belongs to another project")
+            raise HTTPException(400, tr("That document belongs to another project"))
     p = models.Param(
         project_id=project_id,
         document_id=body.document_id,
@@ -223,7 +224,7 @@ def create_param(project_id: int, body: schemas.ParamIn, db: Session = Depends(g
 def update_param(param_id: int, body: schemas.ParamPatch, db: Session = Depends(get_db)):
     p = db.get(models.Param, param_id)
     if p is None:
-        raise HTTPException(404, "Parameter not found")
+        raise HTTPException(404, tr("Parameter not found"))
     changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     for k, v in changes.items():
         setattr(p, k, v)
@@ -238,7 +239,7 @@ def update_param(param_id: int, body: schemas.ParamPatch, db: Session = Depends(
 def delete_param(param_id: int, db: Session = Depends(get_db)):
     p = db.get(models.Param, param_id)
     if p is None:
-        raise HTTPException(404, "Parameter not found")
+        raise HTTPException(404, tr("Parameter not found"))
     _touch(db, p.project_id)
     db.delete(p)
     db.commit()

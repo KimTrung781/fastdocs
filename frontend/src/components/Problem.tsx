@@ -1,5 +1,6 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
+import { tr } from "../i18n";
 
 interface Props {
   at: string; // the page's address: another page gets a fresh start
@@ -26,8 +27,8 @@ export default class Problem extends Component<Props, { broken: boolean }> {
     if (!this.state.broken) return this.props.children;
     return (
       <div className="page narrow">
-        <h1>Something went wrong on this page</h1>
-        <p>What you saved earlier is safe. Go back to the dashboard and try again.</p>
+        <h1>{tr("Something went wrong on this page")}</h1>
+        <p>{tr("What you saved earlier is safe. Go back to the dashboard and try again.")}</p>
         <button
           className="btn btn-primary"
           onClick={() => {
@@ -35,7 +36,7 @@ export default class Problem extends Component<Props, { broken: boolean }> {
             window.location.reload();
           }}
         >
-          Go to the dashboard
+          {tr("Go to the dashboard")}
         </button>
       </div>
     );

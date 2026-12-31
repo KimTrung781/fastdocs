@@ -12,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from . import backup, documents, jobs, lifeline, models, quotes, rescue, schemas, stats, templates
+from . import backup, documents, i18n, jobs, lifeline, models, quotes, rescue, schemas, stats, templates
+from .i18n import tr
 from .security import LocalOnly
 from .textutil import collate_key, found_in, nfc
 from .db import FILES_DIR, get_db, prepare_database
@@ -39,18 +40,56 @@ app.include_router(quotes.router)
 app.include_router(backup.router)
 
 
+# what the app calls the boxes that have a limit
+BOXES = {
+    "name": "Name", "key": "Name", "value": "Value", "title": "Title", "doc_type": "Type", "description": "Description", "notes": "Important notes",
+    "service_type": "Service type", "invoice_number": "Invoice number", "contract_value": "Contract value", "started_at": "Day started",
+    "ended_at": "Day ended", "first_payment_at": "1st payment date", "second_payment_at": "2nd payment date",
+    "first_payment_amount": "1st payment amount", "second_payment_amount": "2nd payment amount", "customer_name": "Customer name",
+    "contact": "Contact", "customer_id": "Customer ID", "quote_number": "Quote number", "quote_date": "Quote date", "valid_date": "Valid date",
+    "project_name": "Project", "shooting_time": "Estimated shooting time", "prepared_by": "Prepared by", "unit": "Unit", "qty": "Quantity",
+    "unit_price": "Unit price", "items": "Items", "vat_rate": "VAT",
+}
+
+
+def _what_is_wrong(error: dict) -> str:
+    """One finding of the checks in schemas.py, in words for a person."""
+    if error["type"] == "value_error":
+        return str(error["ctx"]["error"])  # these words are our own
+    place = next((x for x in reversed(error["loc"]) if isinstance(x, str)), "")
+    box, limits = tr(BOXES[place]) if place in BOXES else place, error.get("ctx", {})
+    if error["type"] in ("string_too_long", "too_long"):
+        return tr("{box}: this is too long, the most is {limit}.", box=box, limit=limits["max_length"])
+    if error["type"] == "less_than_equal":
+        return tr("{box}: the most is {limit}.", box=box, limit=f"{limits['le']:,}")
+    if error["type"] == "greater_than_equal":
+        return tr("{box}: this must be at least {limit}.", box=box, limit=limits["ge"])
+    return tr("{box}: this can't be used.", box=box)
+
+
 @app.exception_handler(RequestValidationError)
 async def not_accepted(_: Request, exc: RequestValidationError):
     """What was wrong with what was typed. (Without repeating it: it can hold what no answer can, like half an emoji.)"""
-    return JSONResponse({"detail": [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]}, 422)
+    return JSONResponse({"detail": _what_is_wrong(exc.errors()[0])}, 422)
 
 
 @app.exception_handler(Exception)
 async def unexpected(_: Request, exc: Exception):
     """A message a person can do something with. The error itself still goes to the log file."""
     if getattr(exc, "errno", None) == errno.ENOSPC or "disk is full" in str(exc):
-        return JSONResponse({"detail": documents.DISK_FULL}, 507)
-    return JSONResponse({"detail": "Something went wrong in WiWiPhotography. Try again. If it keeps happening, close the app and open it again."}, 500)
+        return JSONResponse({"detail": tr(documents.DISK_FULL)}, 507)
+    return JSONResponse({"detail": tr("Something went wrong in WiWiPhotography. Try again. If it keeps happening, close the app and open it again.")}, 500)
+
+
+@app.get("/api/language", response_model=schemas.LanguageChoice)
+def get_language():
+    return {"language": i18n.language()}
+
+
+@app.put("/api/language", response_model=schemas.LanguageChoice)
+def choose_language(body: schemas.LanguageChoice):
+    i18n.use(body.language)
+    return body
 
 
 STATUSES = ("started", "first_payment_done", "second_payment_done", "service_done", "ended")
@@ -67,14 +106,14 @@ def _settle_dates(status: str, started: date, ended: date | None) -> date | None
         return None
     ended = ended or date.today()
     if ended < started:
-        raise HTTPException(400, "The end date can't be before the start date.")
+        raise HTTPException(400, tr("The end date can't be before the start date."))
     return ended
 
 
 def _get_or_404(db: Session, project_id: int) -> models.Project:
     p = db.get(models.Project, project_id, options=[selectinload(models.Project.documents)])
     if p is None:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, tr("Project not found"))
     return p
 
 

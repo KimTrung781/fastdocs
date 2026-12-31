@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from . import models, schemas
 from .db import get_db
+from .i18n import language, tr
 from .textutil import collate_key, nfc, xml_safe
 
 router = APIRouter(prefix="/api/stats")
@@ -56,16 +57,23 @@ def period_range(kind: Kind, year: int, index: int) -> tuple[date, date, str]:
     """First day, last day (inclusive) and a readable name for the chosen month or quarter."""
     if kind == "month":
         if not 1 <= index <= 12:
-            raise HTTPException(400, "The month must be between 1 and 12.")
+            raise HTTPException(400, tr("The month must be between 1 and 12."))
         start = date(year, index, 1)
         end = (date(year + 1, 1, 1) if index == 12 else date(year, index + 1, 1)) - timedelta(days=1)
-        return start, end, f"{MONTHS[index - 1]} {year}"
+        return start, end, _label(kind, year, index)
     if not 1 <= index <= 4:
-        raise HTTPException(400, "The quarter must be between 1 and 4.")
+        raise HTTPException(400, tr("The quarter must be between 1 and 4."))
     first_month = 3 * (index - 1) + 1
     start = date(year, first_month, 1)
     end = (date(year + 1, 1, 1) if index == 4 else date(year, first_month + 3, 1)) - timedelta(days=1)
-    return start, end, f"Q{index} {year} ({MONTHS[first_month - 1][:3]}–{MONTHS[first_month + 1][:3]})"
+    return start, end, _label(kind, year, index)
+
+
+def _label(kind: Kind, year: int, index: int) -> str:
+    first = 3 * (index - 1) + 1
+    if language() == "vi":
+        return f"Tháng {index}/{year}" if kind == "month" else f"Quý {index}/{year} (tháng {first}–{first + 2})"
+    return f"{MONTHS[index - 1]} {year}" if kind == "month" else f"Q{index} {year} ({MONTHS[first - 1][:3]}–{MONTHS[first + 1][:3]})"
 
 
 def _today() -> date:
@@ -141,7 +149,7 @@ def compute(db: Session, kind: Kind, year: int, index: int) -> dict:
                 "first_payment_amount": p.first_payment_amount,
                 "second_payment_amount": p.second_payment_amount,
                 "still_owed": still_owed(p),
-                "activity": done,
+                "activity": [tr(name) for name in done],
             }
         )
 
@@ -187,23 +195,23 @@ def compute(db: Session, kind: Kind, year: int, index: int) -> dict:
 
 def build_workbook(stats: dict) -> bytes:
     wb = Workbook()
-    bold = Font(bold=True)
+    bold = Font(name="Calibri", size=11, bold=True)  # openpyxl's own font for all other cells, only bold
     head_fill = PatternFill("solid", fgColor="E3EFE5")
     period = stats["period"]
 
     def header(ws, row: int, labels: list[str]):
         for col, text in enumerate(labels, start=1):
-            c = ws.cell(row=row, column=col, value=text)
+            c = ws.cell(row=row, column=col, value=tr(text))
             c.font, c.fill = bold, head_fill
             c.alignment = Alignment(horizontal="left" if col == 1 else "center", wrap_text=True)
 
     # ---- Summary ----
     ws = wb.active
-    ws.title = "Summary"
-    ws["A1"] = "WiWiPhotography statistics"
-    ws["A1"].font = Font(bold=True, size=14)
+    ws.title = tr("Summary")
+    ws["A1"] = tr("WiWiPhotography statistics")
+    ws["A1"].font = Font(name="Calibri", size=14, bold=True)
     ws["A2"] = period["label"]
-    ws["A2"].font = Font(bold=True, size=12)
+    ws["A2"].font = Font(name="Calibri", size=12, bold=True)
     ws["A3"] = f"{period['start']:%d/%m/%Y} – {period['end']:%d/%m/%Y}"
 
     def money_cell(sheet, row: int, column: int, value: int):
@@ -212,12 +220,12 @@ def build_workbook(stats: dict) -> bytes:
     def block(row: int, title: str | None, head: list[str], lines: list[tuple], money: bool = False) -> int:
         """A small label/number table. Returns the row where the next one starts."""
         if title:
-            ws.cell(row=row, column=1, value=title).font = bold
+            ws.cell(row=row, column=1, value=tr(title)).font = bold
             row += 1
         header(ws, row, head)
         for label, value in lines:
             row += 1
-            ws.cell(row=row, column=1, value=label)
+            ws.cell(row=row, column=1, value=tr(label))
             if money:
                 money_cell(ws, row, 2, value)
             else:
@@ -262,21 +270,20 @@ def build_workbook(stats: dict) -> bytes:
         [(STATUS_LABEL[s], stats["started_by_status"][s]) for s in STATUSES],
     )
 
-    ws.cell(row=row, column=1, value="By service type").font = bold
+    ws.cell(row=row, column=1, value=tr("By service type")).font = bold
     header(ws, row + 1, ["Service type", "Started", "1st payments", "2nd payments", "Ended", "Received (VND)"])
     first_service_row = row + 2
     for r, svc in enumerate(stats["by_service"], start=first_service_row):
-        name = ws.cell(row=r, column=1, value=xml_safe(svc["service_type"]) or NO_SERVICE)
+        name = ws.cell(row=r, column=1, value=xml_safe(svc["service_type"]) or tr(NO_SERVICE))
         name.data_type = "s"  # never a formula
         for col, key in enumerate(("started", "first_payments", "second_payments", "ended"), start=2):
             ws.cell(row=r, column=col, value=svc[key])
         money_cell(ws, r, 6, svc["received"])
     if not stats["by_service"]:
-        ws.cell(row=first_service_row, column=1, value="Nothing happened in this period.")
+        ws.cell(row=first_service_row, column=1, value=tr("Nothing happened in this period."))
     ws.column_dimensions["A"].width = 44
-    for col in "BCDE":
-        ws.column_dimensions[col].width = 16
-    ws.column_dimensions["F"].width = 18
+    for col in "BCDEF":
+        ws.column_dimensions[col].width = 18
 
     def table(sheet, columns: list[tuple[str, int]], rows: list[list], money_columns: set[int]):
         """A list sheet: header, one line per project, dates and money as real dates and numbers."""
@@ -294,21 +301,22 @@ def build_workbook(stats: dict) -> bytes:
                 if col in money_columns:
                     c.number_format = MONEY_FORMAT
         for col, (_, width) in enumerate(columns, start=1):
-            sheet.column_dimensions[get_column_letter(col)].width = width
+            longest = max((len(values[col - 1]) for values in rows if isinstance(values[col - 1], str)), default=0)
+            sheet.column_dimensions[get_column_letter(col)].width = min(60, max(width, longest + 2))
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{max(2, len(rows) + 1)}"
 
     # ---- Projects ----
     table(
-        wb.create_sheet("Projects"),
+        wb.create_sheet(tr("Projects")),
         [("Project", 36), ("Service type", 22), ("Status", 16), ("Invoice no.", 16), ("Day started", 14), ("1st payment day", 16),
          ("2nd payment day", 16), ("Day ended", 14), ("What happened in this period", 34), ("Contract value", 16),
          ("1st payment amount", 20), ("2nd payment amount", 20), ("Still owed today", 18)],
         [
             [
                 p["name"],
-                p["service_type"] or NO_SERVICE,
-                STATUS_LABEL[p["status"]],
+                p["service_type"] or tr(NO_SERVICE),
+                tr(STATUS_LABEL[p["status"]]),
                 p["invoice_number"],
                 p["started_at"],
                 p["first_payment_at"],
@@ -326,24 +334,24 @@ def build_workbook(stats: dict) -> bytes:
     )
 
     # ---- Still owed ----
-    ws = wb.create_sheet("Still owed")
+    ws = wb.create_sheet(tr("Still owed"))
     owed = stats["owed"]["projects"]
     table(
         ws,
         [("Project", 36), ("Service type", 22), ("Status", 16), ("Invoice no.", 16), ("Contract value", 16), ("Received", 16), ("Still owed", 16)],
         [
-            [p["name"], p["service_type"] or NO_SERVICE, STATUS_LABEL[p["status"]], p["invoice_number"], p["contract_value"], p["received"], p["still_owed"]]
+            [p["name"], p["service_type"] or tr(NO_SERVICE), tr(STATUS_LABEL[p["status"]]), p["invoice_number"], p["contract_value"], p["received"], p["still_owed"]]
             for p in owed
         ],
         money_columns={5, 6, 7},
     )
     if owed:
         total = len(owed) + 2
-        ws.cell(row=total, column=1, value="Total").font = bold
+        ws.cell(row=total, column=1, value=tr("Total")).font = bold
         c = ws.cell(row=total, column=7, value=stats["owed"]["total"])
         c.font, c.number_format = bold, MONEY_FORMAT
     else:
-        ws.cell(row=2, column=1, value="Nothing is owed.")
+        ws.cell(row=2, column=1, value=tr("Nothing is owed."))
 
     out = io.BytesIO()
     wb.save(out)

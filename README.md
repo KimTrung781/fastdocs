@@ -9,9 +9,26 @@ generate .docx files from templates. Layout and feel follow paperless-ngx, with 
 
 ```
 backend/      FastAPI app (app/), OCR spike (tools/ocr_spike.py)
-frontend/     React UI: Dashboard, Project overview (+ project window), New project, Templates
+frontend/     React UI: Dashboard, Project overview (+ project window), New project, Templates, Quotations, Export, Backup
 electron/     Desktop shell that starts the backend and opens the window
 ```
+
+## Vietnamese and English
+
+The app starts in Vietnamese. The button at the bottom left (*English* / *Tiếng Việt*) changes the language; the choice
+is kept in `settings.json` in the data folder. This README uses the English names. What is made for customers (the
+printed quotation) does not change with it; statistics in Excel do.
+
+In the code every text is in English, inside `tr("…")`, and each part has a list with the Vietnamese:
+
+| part | texts | Vietnamese |
+| --- | --- | --- |
+| interface | `frontend/src/**/*.tsx` | `frontend/src/vi.ts` |
+| server | `backend/app/*.py` | `backend/app/vi.py` |
+| desktop shell (menus, questions before closing) | `electron/main.js` | `electron/i18n.js` |
+
+To change a Vietnamese text, change it on the right-hand side of its list. After changing an English text in the code, the
+same text in the list has to follow: the interface does not compile and `tests/test_language.py` fails until it does.
 
 ## First run (Windows, needs Node 22+ and Python 3.10+)
 
@@ -94,9 +111,20 @@ A template is a sample document with named fields. Fill the fields to get a new 
   field, and "everywhere this exact text appears" fills every occurrence at once (whole words only: "An" is not
   found inside "Anh"; for a dotted line it is off at first). Rename or delete fields
   in the side panel. The original document is never modified.
-- **Create a document:** type values, or pick a project to fill in every field whose name matches one of
-  its parameters. Picking another project takes out what came from the first one. Fields left empty are left
+- **Create a document:** type values, or pick a project to fill in the fields. Under each filled field it says where the
+  value came from. Picking another project takes out what came from the first one. Fields left empty are left
   blank (you are warned first), never filled with the sample's text. The result downloads as a .docx.
+- **What a project fills in** (`backend/app/autofill.py`): a field named like one of the project's details gets that
+  detail, any other field the parameter with the same name. The details: project name, service type, day started and ended,
+  contract value, invoice number, day and amount of both payments, what is still owed, each amount also in words, today's date, and
+  from the quotation the project was made from: customer name, contact, customer ID, quote number and date, shooting
+  time. Vietnamese and English names both work, and so do the usual variations ("Tổng giá trị hợp đồng (VNĐ)",
+  "Tiền đặt cọc", "Invoice no."); a field called just "Bằng chữ" gets the amount before it in words. The *Fields* tab shows
+  which fields will be filled in and suggests the names.
+  Values are written the way the sample has them: "5.000.000 đ (Năm triệu đồng)" becomes "25.000.000 đ (Hai mươi lăm triệu
+  đồng)", "ngày 05 tháng 01 năm 2026" becomes "ngày 02 tháng 12 năm 2026". When the sample has something else there, or
+  the name could mean another amount ("Số tiền còn lại"), the field stays empty: a wrong amount in a contract is worse
+  than a missing one.
 - **How Word files are read** (`backend/app/word.py`): merged cells once, text in links, content controls and tracked
   insertions included. Filled-in text is made ordinary: a link to the old e-mail address or a date that Word keeps
   up to date is removed. Templates made by version 0.1 are brought up to date at the first start
@@ -184,5 +212,8 @@ python -m pytest tests
   the amount in words, exported as PDF or as Excel with live formulas. The logo is `backend/app/assets/quote-logo.png`;
   phone, email and website are the `CONTACT` line in `quote_files.py`. The list can be searched by number, customer or
   project.
+- **Duplicate** on a saved quotation starts a new one with the same customer, items and notes, the next number, today's
+  date and as many days of validity. The first one is saved before, and does not change; the copy is not saved until you
+  save or export it.
 - **Export** (`backend/app/stats.py`): projects started / ended and 1st / 2nd payments in a month or quarter, as Excel.
 - Data from the time the app was called FastDocs is copied over on the first start (`adoptOldData` in `electron/main.js`).

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import models, quote_files
 from .db import get_db
+from .i18n import tr
 from .money import in_words, line_total, totals
 from .schemas import MAX_VND, Day, LongText, ProjectOut, TidyText, UTCDateTime
 from .textutil import xml_safe
@@ -97,13 +98,13 @@ def _out(q: models.Quote) -> dict:
 def _get(db: Session, quote_id: int) -> models.Quote:
     q = db.get(models.Quote, quote_id)
     if q is None:
-        raise HTTPException(404, "Quotation not found")
+        raise HTTPException(404, tr("Quotation not found"))
     return q
 
 
 def _apply(q: models.Quote, body: QuoteIn) -> None:
     if body.valid_date and body.valid_date < body.quote_date:
-        raise HTTPException(400, "The valid date can't be before the quote date.")
+        raise HTTPException(400, tr("The valid date can't be before the quote date."))
     data = body.model_dump()
     # rows left completely empty are dropped (a unit alone is just the form's suggestion)
     items = [i for i in data.pop("items") if i["description"] or i["qty"] or i["unit_price"]]
@@ -153,15 +154,15 @@ def update_quote(quote_id: int, body: QuoteIn, db: Session = Depends(get_db)):
 
 def _description(data: dict) -> str:
     """What the project should remember from the quotation."""
-    lines = [f"From quotation {data['quote_number']}".strip()]
-    for label, key in (("Customer", "customer_name"), ("Contact", "contact"), ("Shooting time", "shooting_time")):
+    lines = [tr("From quotation {number}", number=data["quote_number"]).strip()]
+    for label, key in ((tr("Customer name"), "customer_name"), (tr("Contact"), "contact"), (tr("Estimated shooting time"), "shooting_time")):
         if data[key]:
             lines.append(f"{label}: {data[key]}")
     for item in data["items"]:
         qty = f"{item['qty']:g} {item['unit']}".strip()
         total = line_total(item["qty"], item["unit_price"])
-        lines.append(f"- {item['description'] or 'Item'}: {qty} x {item['unit_price']:,} = {total:,} VND")
-    lines.append(f"Total with {data['vat_rate']:g}% VAT: {data['grand']:,} VND")
+        lines.append(f"- {item['description'] or tr('Item')}: {qty} x {item['unit_price']:,} = {total:,} VND")
+    lines.append(tr("Total with {rate}% VAT: {amount} VND", rate=f"{data['vat_rate']:g}", amount=f"{data['grand']:,}"))
     return "\n".join(lines)
 
 
@@ -172,7 +173,7 @@ def create_project_from_quote(quote_id: int, db: Session = Depends(get_db)):
     with _making_a_project:
         p = _project_of(db, quote_id)
         if p is None:
-            name = data["project_name"] or data["customer_name"] or f"Quotation {data['quote_number']}".strip()
+            name = data["project_name"] or data["customer_name"] or tr("Quotation {number}", number=data["quote_number"]).strip()
             p = models.Project(
                 name=name[:200],
                 description=_description(data),

@@ -1,3 +1,6 @@
+import { currentLanguage, tr } from "./i18n";
+import type { Text } from "./i18n";
+
 export type Status = "started" | "first_payment_done" | "second_payment_done" | "service_done" | "ended";
 
 export interface Doc {
@@ -43,43 +46,52 @@ export interface DashboardData {
 
 export const STATUSES: Status[] = ["started", "first_payment_done", "second_payment_done", "service_done", "ended"];
 
-export const STATUS_LABEL: Record<Status, string> = {
+const STATUS_TEXT = {
   started: "Started",
   first_payment_done: "1st payment",
   second_payment_done: "2nd payment",
   service_done: "Service done",
   ended: "Ended",
-};
+} as const satisfies Record<Status, Text>;
+export const statusLabel = (status: Status) => tr(STATUS_TEXT[status]);
 
 export const DOC_SLOTS = 10;
+
+const two = (n: number) => String(n).padStart(2, "0");
 
 /** Today as YYYY-MM-DD in the person's own time zone (what a date input expects). */
 export const todayIso = () => {
   const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
+
+/** 02/12/2026 in Vietnamese; "Dec 2, 2026" in English, where 02/12 would be read as 12 February by some. */
+const dayOf = (d: Date) =>
+  currentLanguage() === "vi"
+    ? `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`
+    : d.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 
 /** Show a plain calendar day (YYYY-MM-DD) without any time-zone shifting. */
 export const fmtDay = (day: string | null) => {
   if (!day) return "";
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return dayOf(new Date(y, m - 1, d));
 };
 
-export const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+export const fmtDate = (iso: string) => dayOf(new Date(iso));
 
 // ---- documents and parameters (steps 2 and 3) ----
 
 export type DocStatus = "queued" | "processing" | "done" | "failed";
 export type Tab = "details" | "documents" | "parameters";
 
-export const DOC_STATUS_LABEL: Record<DocStatus, string> = {
+const DOC_STATUS_TEXT = {
   queued: "Waiting",
   processing: "Reading",
   done: "Ready",
   failed: "Failed",
-};
+} as const satisfies Record<DocStatus, Text>;
+export const docStatusLabel = (status: DocStatus) => tr(DOC_STATUS_TEXT[status]);
 
 export interface Param {
   id: number;
@@ -100,8 +112,8 @@ export const LOW_CONFIDENCE = 0.85;
 export const refusal = (name: string) => {
   if (ACCEPT.split(",").some((ext) => name.toLowerCase().endsWith(ext))) return "";
   if (/\.(doc|rtf|odt)$/i.test(name))
-    return `"${name}" is an older kind of Word file. Open it in Word, choose Save As, pick Word document (.docx), and use that one.`;
-  return `"${name}" is not a supported file. Use PDF, Word (.docx) or a picture.`;
+    return tr('"{name}" is an older kind of Word file. Open it in Word, choose Save As, pick Word document (.docx), and use that one.', { name });
+  return tr('"{name}" is not a supported file. Use PDF, Word (.docx) or a picture.', { name });
 };
 
 // ---- templates (step 4) ----
@@ -118,6 +130,13 @@ export interface TemplateField {
   sample_value: string;
   spots: Spot[];
   position: number;
+  detail: string; // the detail of a project that it is filled from (backend/app/autofill.py), or ""
+}
+
+export interface FilledField {
+  field_id: number;
+  value: string;
+  detail: string; // as above; "" when the value came from a parameter with the same name
 }
 
 export interface Template {
@@ -141,7 +160,7 @@ export interface PreviewParagraph {
   in_table: boolean;
 }
 
-export const SOURCE_LABEL: Record<Template["source_kind"], string> = { docx: "Word", pdf: "PDF", image: "Image" };
+export const sourceLabel = (kind: Template["source_kind"]) => (kind === "docx" ? "Word" : kind === "pdf" ? "PDF" : tr("Image"));
 
 // ---- statistics export ----
 
@@ -253,9 +272,13 @@ export interface BackupInfo extends Counts {
   previous: (Counts & { saved_at: string | null }) | null; // what the last restore replaced
 }
 
-const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const countsText = (c: Counts) =>
-  `${many(c.projects, "project")}, ${many(c.documents, "document")}, ${many(c.templates, "template")} and ${many(c.quotes, "quotation")}`;
+  tr("{projects}, {documents}, {templates} and {quotes}", {
+    projects: c.projects === 1 ? tr("1 project") : tr("{n} projects", { n: c.projects }),
+    documents: c.documents === 1 ? tr("1 document") : tr("{n} documents", { n: c.documents }),
+    templates: c.templates === 1 ? tr("1 template") : tr("{n} templates", { n: c.templates }),
+    quotes: c.quotes === 1 ? tr("1 quotation") : tr("{n} quotations", { n: c.quotes }),
+  });
 
 export const fmtBytes = (n: number) =>
   n >= 1024 * 1024 * 1024
@@ -266,7 +289,5 @@ export const fmtBytes = (n: number) =>
 
 export const fmtDateTime = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? "an unknown date"
-    : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? tr("an unknown date") : `${dayOf(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
 };

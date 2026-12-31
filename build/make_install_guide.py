@@ -47,6 +47,7 @@ def guide(version: str) -> list[dict]:
                 "Updating: close WiWiPhotography, then run the newer installer the same way. Your projects are kept. The version is shown at the bottom left of the app.",
                 "Uninstalling: Settings > Apps > WiWiPhotography > Uninstall. Your projects stay on the computer in the folder "
                 "%APPDATA%\\WiWiPhotography (delete that folder too if you want them gone).",
+                "Language: WiWiPhotography starts in Vietnamese. Click \"English\" at the bottom left to change it.",
                 "Back up regularly: in WiWiPhotography open Backup, click \"Back up now\" and save the file on a USB drive or in Google Drive.",
                 "Moving to another computer: make a backup on the old one, install WiWiPhotography on the new one, then open Backup and choose "
                 "\"Restore from a backup file\". This replaces any projects already on the new computer.",
@@ -85,9 +86,10 @@ def guide(version: str) -> list[dict]:
                 "Cập nhật: đóng WiWiPhotography, rồi chạy tệp cài đặt phiên bản mới giống như trên. Các dự án của bạn được giữ nguyên. Số phiên bản hiện ở góc dưới bên trái của ứng dụng.",
                 "Gỡ cài đặt: Settings (Cài đặt) > Apps (Ứng dụng) > WiWiPhotography > Uninstall (Gỡ cài đặt). Các dự án vẫn còn trên máy, trong thư mục "
                 "%APPDATA%\\WiWiPhotography (xóa thư mục này nếu muốn xóa hẳn).",
-                "Sao lưu thường xuyên: trong WiWiPhotography mở mục Backup, bấm \"Back up now\" và lưu tệp vào USB hoặc Google Drive.",
-                "Chuyển sang máy khác: sao lưu trên máy cũ, cài WiWiPhotography trên máy mới, rồi mở mục Backup và chọn "
-                "\"Restore from a backup file\". Việc này sẽ thay thế các dự án đang có trên máy mới.",
+                "Ngôn ngữ: ứng dụng mở bằng tiếng Việt. Muốn dùng tiếng Anh, bấm \"English\" ở góc dưới bên trái.",
+                "Sao lưu thường xuyên: trong WiWiPhotography mở mục Sao lưu, bấm \"Sao lưu ngay\" và lưu tệp vào USB hoặc Google Drive.",
+                "Chuyển sang máy khác: sao lưu trên máy cũ, cài WiWiPhotography trên máy mới, rồi mở mục Sao lưu và chọn "
+                "\"Khôi phục từ file sao lưu\". Việc này sẽ thay thế các dự án đang có trên máy mới.",
                 "Khi gặp sự cố: chụp ảnh hoặc chụp màn hình thông báo và gửi kèm tệp backend.log trong thư mục %APPDATA%\\WiWiPhotography\\logs.",
             ],
         },
@@ -130,6 +132,7 @@ def mac_guide(version: str) -> list[dict]:
                 "Updating: close WiWiPhotography, open the newer installer and drag WiWiPhotography onto Applications again, choosing Replace. Your projects are kept. The version is shown at the bottom left of the app.",
                 "Uninstalling: drag WiWiPhotography from Applications to the Trash. Your projects stay on the Mac in the folder "
                 "~/Library/Application Support/WiWiPhotography (in Finder: Go > Go to Folder, paste that path).",
+                "Language: WiWiPhotography starts in Vietnamese. Click \"English\" at the bottom left to change it.",
                 "Back up regularly: in WiWiPhotography open Backup, click \"Back up now\" and save the file on a USB drive or in Google Drive.",
                 "Moving to another computer: make a backup on the old one, install WiWiPhotography on the new one, then open Backup and choose "
                 "\"Restore from a backup file\". This replaces any projects already on the new computer. It works between Windows and Mac.",
@@ -170,9 +173,10 @@ def mac_guide(version: str) -> list[dict]:
                 "Cập nhật: đóng WiWiPhotography, mở bộ cài phiên bản mới và kéo WiWiPhotography vào Applications lần nữa, chọn Replace (Thay thế). Các dự án của bạn được giữ nguyên. Số phiên bản hiện ở góc dưới bên trái của ứng dụng.",
                 "Gỡ cài đặt: kéo WiWiPhotography từ Applications vào Thùng rác (Trash). Các dự án vẫn còn trên máy, trong thư mục "
                 "~/Library/Application Support/WiWiPhotography (trong Finder: Go > Go to Folder, dán đường dẫn đó).",
-                "Sao lưu thường xuyên: trong WiWiPhotography mở mục Backup, bấm \"Back up now\" và lưu tệp vào USB hoặc Google Drive.",
-                "Chuyển sang máy khác: sao lưu trên máy cũ, cài WiWiPhotography trên máy mới, rồi mở mục Backup và chọn "
-                "\"Restore from a backup file\". Việc này sẽ thay thế các dự án đang có trên máy mới. Dùng được giữa Windows và Mac.",
+                "Ngôn ngữ: ứng dụng mở bằng tiếng Việt. Muốn dùng tiếng Anh, bấm \"English\" ở góc dưới bên trái.",
+                "Sao lưu thường xuyên: trong WiWiPhotography mở mục Sao lưu, bấm \"Sao lưu ngay\" và lưu tệp vào USB hoặc Google Drive.",
+                "Chuyển sang máy khác: sao lưu trên máy cũ, cài WiWiPhotography trên máy mới, rồi mở mục Sao lưu và chọn "
+                "\"Khôi phục từ file sao lưu\". Việc này sẽ thay thế các dự án đang có trên máy mới. Dùng được giữa Windows và Mac.",
                 "Khi gặp sự cố: chụp màn hình thông báo và gửi kèm tệp backend.log trong thư mục ~/Library/Logs/WiWiPhotography.",
             ],
         },

@@ -6,6 +6,7 @@ import { LOW_CONFIDENCE } from "../types";
 import type { Param, Project } from "../types";
 import { ask } from "../ask";
 import { useAskBeforeClosing } from "../hooks";
+import { tr } from "../i18n";
 
 interface RowProps {
   param: Param;
@@ -42,7 +43,7 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
 
   async function remove() {
     // what the scanner found comes back with "Scan again"; what was typed by hand does not
-    if ((param.origin === "manual" || param.edited) && !(await ask(`Delete "${param.key}"? You typed this one, so it can't be found again by scanning.`, "Delete"))) return;
+    if ((param.origin === "manual" || param.edited) && !(await ask(tr('Delete "{name}"? You typed this one, so it can\'t be found again by scanning.', { name: param.key }), tr("Delete")))) return;
     try {
       await api.deleteParam(param.id);
       onDeleted(param.id);
@@ -54,7 +55,7 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
   return (
     <li className="param-row">
       <input
-        aria-label="Parameter name"
+        aria-label={tr("Parameter name")}
         maxLength={120}
         value={key}
         onChange={(e) => setKey(e.target.value)}
@@ -62,7 +63,7 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
         onBlur={save}
       />
       <textarea
-        aria-label={`Value of ${param.key}`}
+        aria-label={tr("Value of {name}", { name: param.key })}
         className="autosize"
         rows={1}
         value={value}
@@ -71,11 +72,11 @@ function ParamRow({ param, onSaved, onDeleted, onError }: RowProps) {
       />
       <span className="param-side">
         {unsure && (
-          <span className="check" title="The scanner was not sure about this one. Compare it with the original.">
-            Check
+          <span className="check" title={tr("The scanner was not sure about this one. Compare it with the original.")}>
+            {tr("Check")}
           </span>
         )}
-        <button className="icon-btn" aria-label={`Delete ${param.key}`} onClick={remove}>
+        <button className="icon-btn" aria-label={tr("Delete {name}", { name: param.key })} onClick={remove}>
           <Trash2 size={16} />
         </button>
       </span>
@@ -112,7 +113,7 @@ export default function ParametersTab({ project, refreshKey }: Props) {
   async function add(e: FormEvent) {
     e.preventDefault();
     if (!newKey.trim()) {
-      setError("Give the parameter a name.");
+      setError(tr("Give the parameter a name."));
       return;
     }
     if (adding) return; // Enter pressed twice
@@ -138,28 +139,28 @@ export default function ParametersTab({ project, refreshKey }: Props) {
   const groups = [
     ...project.documents.map((d) => ({
       id: d.id as number | null,
-      title: `Document ${d.slot}: ${d.title || d.file_name}`,
+      title: `${tr("Document {slot}", { slot: d.slot })}: ${d.title || d.file_name}`,
       items: (params ?? []).filter((p) => p.document_id === d.id),
       doc: d,
     })),
-    { id: null, title: "Added by you", items: (params ?? []).filter((p) => p.document_id === null), doc: undefined },
+    { id: null, title: tr("Added by you"), items: (params ?? []).filter((p) => p.document_id === null), doc: undefined },
   ].filter((g) => g.items.length > 0 || g.doc !== undefined);
 
   return (
     <div>
       <form className="add-param" onSubmit={add}>
-        <select aria-label="Belongs to" value={newDoc} onChange={(e) => setNewDoc(e.target.value)}>
-          <option value="">General</option>
+        <select aria-label={tr("Belongs to")} value={newDoc} onChange={(e) => setNewDoc(e.target.value)}>
+          <option value="">{tr("General")}</option>
           {project.documents.map((d) => (
             <option key={d.id} value={d.id}>
-              Document {d.slot}
+              {tr("Document {slot}", { slot: d.slot })}
             </option>
           ))}
         </select>
-        <input aria-label="New parameter name" maxLength={120} placeholder="Name" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
-        <input aria-label="New parameter value" placeholder="Value" value={newValue} onChange={(e) => setNewValue(e.target.value)} />
+        <input aria-label={tr("New parameter name")} maxLength={120} placeholder={tr("Name")} value={newKey} onChange={(e) => setNewKey(e.target.value)} />
+        <input aria-label={tr("New parameter value")} placeholder={tr("Value")} value={newValue} onChange={(e) => setNewValue(e.target.value)} />
         <button className="btn btn-quiet" type="submit">
-          Add parameter
+          {tr("Add parameter")}
         </button>
       </form>
 
@@ -168,13 +169,12 @@ export default function ParametersTab({ project, refreshKey }: Props) {
           {error}
         </p>
       )}
-      {!params && !error && <p className="muted">Loading…</p>}
-      {scanning && <p className="muted">Reading your documents. New parameters appear here as soon as they are ready.</p>}
+      {!params && !error && <p className="muted">{tr("Loading…")}</p>}
+      {scanning && <p className="muted">{tr("Reading your documents. New parameters appear here as soon as they are ready.")}</p>}
 
       {params && params.length === 0 && !scanning && (
         <p className="muted">
-          No parameters yet. Add a document on the Documents tab, or add one by hand above. Parameters are found in
-          lines written like "Label: value".
+          {tr("No parameters yet. Add a document on the Documents tab, or add one by hand above. Parameters are found in lines written like \"Label: value\".")}
         </p>
       )}
 
@@ -184,10 +184,10 @@ export default function ParametersTab({ project, refreshKey }: Props) {
           {g.items.length === 0 ? (
             <p className="muted small">
               {g.doc && (g.doc.status === "queued" || g.doc.status === "processing")
-                ? "Reading…"
+                ? tr("Reading…")
                 : g.doc?.status === "failed"
-                  ? "This document could not be read."
-                  : "Nothing in this document looked like a labelled field."}
+                  ? tr("This document could not be read.")
+                  : tr("Nothing in this document looked like a labelled field.")}
             </p>
           ) : (
             <ul className="param-list">

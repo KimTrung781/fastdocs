@@ -15,4 +15,6 @@ contextBridge.exposeInMainWorld("desktop", {
   onSaved: listenTo("saved"),
   /** Open a saved file ("file") or show where it is ("folder"). Answers with a message when that does not work. */
   openSaved: (id, how) => ipcRenderer.invoke("open-saved", id, how),
+  /** Another language was chosen: the menus have to follow. */
+  languageChosen: () => ipcRenderer.send("language-chosen"),
 });

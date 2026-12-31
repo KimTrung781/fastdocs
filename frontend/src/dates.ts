@@ -1,3 +1,5 @@
+import { tr } from "./i18n";
+
 /** Days are kept as "2026-12-31" and shown and typed as 31/12/2026, whatever language the computer is set to. */
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -30,5 +32,5 @@ export const dayText = (value: string) => {
 /** What to say when one of these boxes holds something that is not a day; "" when all are fine (empty is fine too). */
 export function wrongDay(boxes: Record<string, string | null>): string {
   const wrong = Object.entries(boxes).find(([, value]) => value && !isDay(value));
-  return wrong ? `${wrong[0]}: "${wrong[1]}" can't be used. Type the day like 31/12/2026 (years 2000 to 2100).` : "";
+  return wrong ? tr('{box}: "{typed}" can\'t be used. Type the day like 31/12/2026 (years 2000 to 2100).', { box: wrong[0], typed: wrong[1]! }) : "";
 }

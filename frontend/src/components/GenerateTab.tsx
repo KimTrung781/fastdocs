@@ -2,16 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
 import { fmtDay } from "../types";
-import type { Project, TemplateDetail } from "../types";
+import type { FilledField, Project, TemplateDetail } from "../types";
 import { ask } from "../ask";
 import { readyText } from "../desktop";
 import { useAskBeforeLeaving } from "../hooks";
-
-const norm = (s: string) => s.normalize("NFC").trim().toLowerCase();
+import { tr } from "../i18n";
 
 export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
   const [values, setValues] = useState<Record<number, string>>({});
-  const [filled, setFilled] = useState<Record<number, string>>({}); // what came from the chosen project
+  const [filled, setFilled] = useState<Record<number, FilledField>>({}); // what came from the chosen project
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [note, setNote] = useState("");
@@ -23,7 +22,7 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
   const lastChoice = useRef(0);
 
   const filename = ownName ?? (project ? `${tpl.name} - ${project.name}` : tpl.name);
-  useAskBeforeLeaving(typed, "Leave without creating the document? What you typed here will be gone.");
+  useAskBeforeLeaving(typed, tr("Leave without creating the document? What you typed here will be gone."));
 
   useEffect(() => {
     api.listProjects("", undefined, "started").then(setProjects).catch(() => setProjects([]));
@@ -37,27 +36,30 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
     setDone("");
     setError("");
     setNote("");
+    let found: FilledField[] = [];
+    let problem = "";
     try {
-      const params = chosen ? await api.listParams(chosen.id) : [];
-      if (choice !== lastChoice.current) return; // another project was chosen in the meantime
-      const byName = new Map<string, string>();
-      for (const p of params) if (p.value.trim() && !byName.has(norm(p.key))) byName.set(norm(p.key), p.value);
-      const fresh: Record<number, string> = {};
-      for (const f of tpl.fields) {
-        const v = byName.get(norm(f.name));
-        if (v !== undefined) fresh[f.id] = v;
-      }
-      // What came from the previous project goes, or one customer's ID number would end up in another one's contract.
-      // What was typed by hand stays, unless this project has a value for it.
-      setValues((now) => ({ ...Object.fromEntries(Object.entries(now).filter(([id, v]) => v !== filled[Number(id)])), ...fresh }));
-      setFilled(fresh);
-      if (chosen) {
-        setNote(
-          `Filled ${Object.keys(fresh).length} of ${tpl.fields.length} fields from "${chosen.name}". Fields whose names don't match a parameter are left for you.`,
-        );
-      }
+      if (chosen) found = await api.fillFromProject(tpl.id, chosen.id);
     } catch (e) {
-      if (choice === lastChoice.current) setError((e as Error).message);
+      problem = (e as Error).message;
+    }
+    if (choice !== lastChoice.current) return; // another project was chosen in the meantime
+    // What came from the previous project goes, or one customer's ID number would end up in another one's contract.
+    // What was typed by hand stays, unless this project has a value for it.
+    setValues((now) => ({
+      ...Object.fromEntries(Object.entries(now).filter(([id, v]) => v !== filled[Number(id)]?.value)),
+      ...Object.fromEntries(found.map((f) => [f.field_id, f.value])),
+    }));
+    setFilled(Object.fromEntries(found.map((f) => [f.field_id, f])));
+    setError(problem);
+    if (chosen && !problem) {
+      setNote(
+        tr('{n} of {all} fields were filled in from "{project}". Check them, and fill in the others yourself.', {
+          n: found.length,
+          all: tpl.fields.length,
+          project: chosen.name,
+        }),
+      );
     }
   }
 
@@ -67,11 +69,14 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
     if (
       empty.length > 0 &&
       !(await ask(
-        `${empty.length} ${empty.length === 1 ? "field is" : "fields are"} empty (${empty
-          .slice(0, 3)
-          .map((f) => f.name)
-          .join(", ")}${empty.length > 3 ? ", …" : ""}) and will be left blank in the document. Generate anyway?`,
-        "Generate anyway",
+        tr("These fields are empty and will be blank in the document: {names}. Create it anyway?", {
+          names: empty
+            .slice(0, 5)
+            .map((f) => f.name)
+            .concat(empty.length > 5 ? "…" : [])
+            .join(", "),
+        }),
+        tr("Create it anyway"),
       ))
     )
       return;
@@ -92,14 +97,14 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
   }
 
   if (tpl.fields.length === 0)
-    return <p className="muted">This template has no fields yet. Add some on the Fields tab, then come back to fill them in.</p>;
+    return <p className="muted">{tr("This template has no fields yet. Add some on the Fields tab, then come back to fill them in.")}</p>;
 
   return (
     <form className="gen stack" onSubmit={generate}>
       <label>
-        Fill from a project
+        {tr("Fill from a project")}
         <select value={project ? String(project.id) : ""} onChange={(e) => void fillFrom(e.target.value)}>
-          <option value="">Don't fill automatically</option>
+          <option value="">{tr("Don't fill automatically")}</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} ({fmtDay(p.started_at)})
@@ -124,12 +129,17 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
                 setDone("");
               }}
             />
+            {filled[f.id] && filled[f.id].value === values[f.id] && (
+              <small className="field-auto">
+                {filled[f.id].detail ? tr("From the project: {detail}", { detail: filled[f.id].detail }) : tr("From the project's parameters")}
+              </small>
+            )}
           </label>
         ))}
       </div>
 
       <label>
-        File name
+        {tr("File name")}
         <input maxLength={120} value={filename} onChange={(e) => setOwnName(e.target.value)} />
       </label>
 
@@ -141,7 +151,7 @@ export default function GenerateTab({ tpl }: { tpl: TemplateDetail }) {
       {done && <p className="ok">{done}</p>}
       <div>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {busy ? "Creating…" : "Create Word file"}
+          {busy ? tr("Creating…") : tr("Create Word file")}
         </button>
       </div>
     </form>

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../api";
+import { tr } from "../i18n";
 
 interface Props {
   value: string;
@@ -19,12 +20,12 @@ export default function ServiceTypeField({ value, disabled, hint, onChange }: Pr
   return (
     <div className="field">
       <label>
-        Service type
+        {tr("Service type")}
         <input
           list={listId}
           maxLength={80}
           disabled={disabled}
-          placeholder="e.g. F&B photo"
+          placeholder={tr("e.g. F&B photo")}
           aria-describedby={hint ? hintId : undefined}
           value={value}
           onChange={(e) => onChange(e.target.value)}

@@ -13,8 +13,10 @@ import time  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import extract  # noqa: E402
+from app import extract, i18n  # noqa: E402
 from app.main import app  # noqa: E402
+
+i18n.use("en")  # the tests look for the English texts, as they stand in the code; test_language.py has the rest
 
 
 @pytest.fixture(scope="session")

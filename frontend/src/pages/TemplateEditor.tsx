@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import FieldsTab from "../components/FieldsTab";
 import GenerateTab from "../components/GenerateTab";
-import { SOURCE_LABEL } from "../types";
+import { tr } from "../i18n";
+import { sourceLabel } from "../types";
 import type { TemplateDetail } from "../types";
 import { ask } from "../ask";
 
@@ -42,7 +43,7 @@ export default function TemplateEditor() {
   }
 
   async function remove() {
-    if (!tpl || !(await ask(`Delete the template "${tpl.name}"? This can't be undone.`, "Delete template"))) return;
+    if (!tpl || !(await ask(tr('Delete the template "{name}"? This can\'t be undone.', { name: tpl.name }), tr("Delete template")))) return;
     try {
       await api.deleteTemplate(tid);
       navigate("/templates");
@@ -57,30 +58,30 @@ export default function TemplateEditor() {
         <p className="error" role="alert">
           {error}
         </p>
-        <Link to="/templates">Back to templates</Link>
+        <Link to="/templates">{tr("Back to templates")}</Link>
       </div>
     );
-  if (!tpl) return <p className="muted">Loading…</p>;
+  if (!tpl) return <p className="muted">{tr("Loading…")}</p>;
 
   return (
     <div className="page wide">
       <div className="page-head">
         <div className="title-block">
           <Link className="crumb" to="/templates">
-            Templates
+            {tr("Templates")}
           </Link>
           <input
             className="title-input"
-            aria-label="Template name"
+            aria-label={tr("Template name")}
             maxLength={200}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={rename}
           />
-          <span className="muted small">Made from {SOURCE_LABEL[tpl.source_kind]}: {tpl.source_name}</span>
+          <span className="muted small">{tr("Made from {kind}: {file}", { kind: sourceLabel(tpl.source_kind), file: tpl.source_name })}</span>
         </div>
         <button className="btn btn-danger" onClick={remove}>
-          Delete template
+          {tr("Delete template")}
         </button>
       </div>
 
@@ -93,8 +94,8 @@ export default function TemplateEditor() {
       <div className="tabs tabs-flush" role="tablist">
         {(
           [
-            ["fields", "Fields"],
-            ["generate", "Create a document"],
+            ["fields", tr("Fields")],
+            ["generate", tr("Create a document")],
           ] as [TabId, string][]
         ).map(([tabId, label]) => (
           <button key={tabId} role="tab" className="tab" aria-selected={tab === tabId} onClick={() => setTab(tabId)}>

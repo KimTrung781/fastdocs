@@ -8,6 +8,7 @@ import FileDrop from "../components/FileDrop";
 import ServiceTypeField from "../components/ServiceTypeField";
 import { wrongDay } from "../dates";
 import { useAskBeforeClosing, useAskBeforeLeaving, useStillHere } from "../hooks";
+import { rich, tr } from "../i18n";
 import { ACCEPT, DOC_SLOTS, refusal, todayIso } from "../types";
 
 interface PickerProps {
@@ -22,14 +23,14 @@ function SlotPicker({ slot, file, disabled, onPick, onRemove }: PickerProps) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <li>
-      <span>Document {slot}</span>
-      <span className={file ? "slot-file" : "muted"}>{file ? file.name : "Optional"}</span>
+      <span>{tr("Document {slot}", { slot })}</span>
+      <span className={file ? "slot-file" : "muted"}>{file ? file.name : tr("Optional")}</span>
       <span className="slot-actions">
         <button type="button" className="btn btn-quiet" disabled={disabled} onClick={() => ref.current?.click()}>
-          {file ? "Change" : "Choose files"}
+          {file ? tr("Change") : tr("Choose files")}
         </button>
         {file && !disabled && (
-          <button type="button" className="icon-btn" aria-label={`Remove file from document ${slot}`} onClick={onRemove}>
+          <button type="button" className="icon-btn" aria-label={tr("Remove file from document {slot}", { slot })} onClick={onRemove}>
             <X size={16} />
           </button>
         )}
@@ -64,7 +65,7 @@ export default function NewProject() {
   const [busy, setBusy] = useState(false);
   const stillHere = useStillHere();
   const started = name.trim() !== "" || description.trim() !== "" || files.some(Boolean);
-  useAskBeforeLeaving(started && createdId === null && !busy, "Leave without creating this project?");
+  useAskBeforeLeaving(started && createdId === null && !busy, tr("Leave without creating this project?"));
   useAskBeforeClosing(busy); // another page can be opened meanwhile, but closing the window would stop the uploads
 
   /** The first picked file goes to place `at` (instead of the file that is there), the others to the empty places. */
@@ -74,7 +75,7 @@ export default function NewProject() {
     let free = at;
     for (const file of picked.filter((f) => !refusal(f.name))) {
       if (free === -1) {
-        problems.push(`A project holds ${DOC_SLOTS} documents, so there was no room for "${file.name}".`);
+        problems.push(tr("A project holds {max} documents, so there was no room for {files}.", { max: DOC_SLOTS, files: `"${file.name}"` }));
         continue;
       }
       next[free] = file;
@@ -87,10 +88,10 @@ export default function NewProject() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
-      setError("Give the project a name to continue.");
+      setError(tr("Give the project a name to continue."));
       return;
     }
-    const wrong = wrongDay({ "Day started": startedAt });
+    const wrong = wrongDay({ [tr("Day started")]: startedAt });
     if (wrong) {
       setError(wrong);
       return;
@@ -105,12 +106,12 @@ export default function NewProject() {
       }
       const todo = files.flatMap((file, i) => (file && !uploaded.current.has(i) ? [{ file, i }] : []));
       for (const [n, { file, i }] of todo.entries()) {
-        setProgress(`Uploading ${file.name} (${n + 1} of ${todo.length})`);
+        setProgress(tr("Adding {file} ({n} of {all})…", { file: file.name, n: n + 1, all: todo.length }));
         try {
           await api.uploadDocument(id, i + 1, file);
           uploaded.current.add(i);
         } catch (err) {
-          throw new Error(`${file.name} could not be uploaded: ${(err as Error).message}`);
+          throw new Error(tr('"{file}" was not added: {why}', { file: file.name, why: (err as Error).message }));
         }
       }
       if (stillHere.current) navigate(`/projects?open=${id}&tab=${files.some(Boolean) ? "documents" : "details"}`);
@@ -124,22 +125,22 @@ export default function NewProject() {
   return (
     <div className="page narrow">
       <div className="page-head">
-        <h1>New project</h1>
+        <h1>{tr("New project")}</h1>
       </div>
 
       <form onSubmit={submit} className="stack">
         <div className="fields">
           <label className="wide">
-            Name
+            {tr("Name")}
             <input autoFocus maxLength={200} disabled={createdId !== null} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <ServiceTypeField disabled={createdId !== null} value={serviceType} onChange={setServiceType} />
           <label>
-            Day started
+            {tr("Day started")}
             <DateField disabled={createdId !== null} value={startedAt} onChange={setStartedAt} />
           </label>
           <label className="wide">
-            Description
+            {tr("Description")}
             <textarea
               rows={3}
               disabled={createdId !== null}
@@ -150,7 +151,7 @@ export default function NewProject() {
         </div>
 
         <section>
-          <h2>Documents</h2>
+          <h2>{tr("Documents")}</h2>
           <FileDrop disabled={busy} onFiles={(dropped) => place(dropped, files.indexOf(null))}>
             <ul className="slots slots-pick">
               {files.slice(0, files.findLastIndex(Boolean) + 2).map((file, i) => (
@@ -165,8 +166,9 @@ export default function NewProject() {
               ))}
             </ul>
             <p className="muted small">
-              Up to {DOC_SLOTS} documents: PDF, Word (.docx) or pictures. Choose several at once, or drop them here. WiWiPhotography reads each
-              document and fills in the labelled details for you to review.
+              {tr("Up to {max} documents: PDF, Word (.docx) or pictures. Choose several at once, or drop them here. WiWiPhotography reads each document and fills in the labelled details for you to review.", {
+                max: DOC_SLOTS,
+              })}
             </p>
           </FileDrop>
         </section>
@@ -176,9 +178,9 @@ export default function NewProject() {
             {error}{" "}
             {createdId !== null && (
               <>
-                The project was created.{" "}
-                <Link to={`/projects?open=${createdId}&tab=documents`}>Open it to add the document there</Link>, or
-                fix the file and press "Try again".
+                {rich('The project was created. {open}, or fix the file and press "Try again".', {
+                  open: <Link to={`/projects?open=${createdId}&tab=documents`}>{tr("Open it to add the document there")}</Link>,
+                })}
               </>
             )}
           </p>
@@ -187,7 +189,7 @@ export default function NewProject() {
 
         <div>
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            {createdId !== null ? "Try again" : "Create project"}
+            {createdId !== null ? tr("Try again") : tr("Create project")}
           </button>
         </div>
       </form>

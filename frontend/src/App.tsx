@@ -1,7 +1,13 @@
-import { DatabaseBackup, FileDown, FilePlus2, FileStack, FolderOpen, LayoutDashboard, Receipt } from "lucide-react";
+import { DatabaseBackup, FileDown, FilePlus2, FileStack, FolderOpen, Languages, LayoutDashboard, Receipt } from "lucide-react";
+import { useState } from "react";
 import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { api } from "./api";
 import Problem from "./components/Problem";
 import SavedBar from "./components/SavedBar";
+import { desktop } from "./desktop";
+import { mayLeave } from "./hooks";
+import { currentLanguage, setLanguage, tr } from "./i18n";
+import type { Text } from "./i18n";
 import Backup from "./pages/Backup";
 import Dashboard from "./pages/Dashboard";
 import Export from "./pages/Export";
@@ -21,7 +27,7 @@ const NAV = [
   { to: "/quotes", label: "Quotations", icon: Receipt, end: false },
   { to: "/export", label: "Export", icon: FileDown, end: true },
   { to: "/backup", label: "Backup", icon: DatabaseBackup, end: true },
-];
+] as const satisfies { label: Text; [other: string]: unknown }[];
 
 function Pages() {
   const { pathname } = useLocation();
@@ -45,29 +51,49 @@ function Pages() {
 }
 
 export default function App() {
+  const [language, setShown] = useState(currentLanguage());
+  const other = language === "vi" ? "en" : "vi";
+
+  async function changeLanguage() {
+    if (!(await mayLeave())) return;
+    try {
+      await api.chooseLanguage(other); // the server has texts of its own
+    } catch {
+      /* then those stay as they were */
+    }
+    desktop?.languageChosen(); // and so has the desktop app
+    setLanguage(other);
+    setShown(other);
+  }
+
   return (
     <HashRouter>
       <div className="shell">
         <header className="topbar">WiWiPhotography</header>
         <SavedBar />
         <div className="body">
-          <nav className="sidebar" aria-label="Main">
+          <nav className="sidebar" aria-label={tr("Menu")}>
             {NAV.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={end}
-                title={label}
+                title={tr(label)}
                 className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
               >
                 <Icon size={18} aria-hidden />
-                <span>{label}</span>
+                <span>{tr(label)}</span>
               </NavLink>
             ))}
-            <span className="version">Version {__APP_VERSION__}</span>
+            <button className="nav-link language" lang={other} title={other === "en" ? "Switch to English" : "Chuyển sang tiếng Việt"} onClick={() => void changeLanguage()}>
+              <Languages size={18} aria-hidden />
+              <span>{other === "en" ? "English" : "Tiếng Việt"}</span>
+            </button>
+            <span className="version">{tr("Version {version}", { version: __APP_VERSION__ })}</span>
           </nav>
           <main className="main">
-            <Pages />
+            {/* a page also shows words that came from the server, so in the other language it starts afresh */}
+            <Pages key={language} />
           </main>
         </div>
       </div>
