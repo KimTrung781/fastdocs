@@ -231,11 +231,14 @@ def test_the_window_address_is_found_only_once_the_app_has_loaded():
     assert r.returncode == 0 and r.stdout == ""  # the app not answering yet is normal, not an error
 
 
-@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
-def test_the_smoke_test_script_is_valid_and_checks_what_matters():
-    script = BUILD / "smoke_test_mac.sh"
-    assert subprocess.run(["bash", "-n", str(script)], capture_output=True).returncode == 0  # no syntax errors
-    text = script.read_text(encoding="utf-8")
+@pytest.mark.skipif(os.name == "nt", reason="the bash that comes with Windows only says that no Linux is installed")
+def test_the_smoke_test_script_has_no_syntax_errors():
+    r = subprocess.run(["bash", "-n", str(BUILD / "smoke_test_mac.sh")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_smoke_test_script_checks_what_matters():
+    text = (BUILD / "smoke_test_mac.sh").read_text(encoding="utf-8")
     for must in ("codesign --verify --deep --strict", "LSMinimumSystemVersion", "--offline", "api/health", "api/dashboard", "paddlex/.copied-", "export?format=pdf", "export?format=xlsx", "api/stats/export", "api/backup/download"):
         assert must in text, must
     assert text.count("signature_still_valid") >= 3  # checked again after each step that runs the app
