@@ -1,6 +1,6 @@
 {
   "name": "fastdocs",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Document projects with OCR-assisted data entry and DOCX templates",
   "main": "electron/main.js",

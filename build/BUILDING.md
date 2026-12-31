@@ -52,7 +52,7 @@ a throw-away Windows that starts fresh every time. Otherwise use a spare PC.
 
 ## New versions
 
-Run `npm version 0.3.0 --no-git-tag-version` in the project folder (with the new number; it changes `package.json`),
+Run `npm version 0.4.0 --no-git-tag-version` in the project folder (with the new number; it changes `package.json`),
 then `python build\make_install_guide.py` (updates the file name in the install guide), and build again. People close
 the app and install the new file over the old one: their projects stay. The number is shown at the bottom left of the app.
 
@@ -70,8 +70,8 @@ is kept; the Python folder (about 2 GB) stays so that the next build is quick. O
    computers (free for public repositories; a private one uses part of the free monthly minutes). Put the
    project on GitHub, open Actions > *Build Windows installer* > *Run workflow*, and download the result
    after about an hour. Nothing is built on your PC. After building, it also installs the app on that computer
-   and tries it (`build\smoke_test_windows.py`): look for PASS/FAIL lines in the step *Try the installer on this
-   Windows computer*. (That step was rehearsed with a Windows imitation on Linux, not yet on GitHub.)
+   and tries it (`build\smoke_test_windows.py`), also from a folder with a Vietnamese name, as for a person whose
+   user name is "Phương": look for PASS/FAIL lines in the step *Try the installer on this Windows computer*.
 3. **Use another drive.** Set `FASTDOCS_WORK` to a SHORT folder on a drive with room, for example
    `set FASTDOCS_WORK=E:\fdb`, then run the build in the same window. An external SSD is fine; a slow USB
    stick or hard disk will take much longer.

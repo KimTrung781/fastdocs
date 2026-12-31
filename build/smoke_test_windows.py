@@ -2,8 +2,9 @@
 
     python build\\smoke_test_windows.py [path\\to\\WiWiPhotography-Setup-x.y.z.exe]
 
-It installs the app for the current user (silently), reads a test picture from a folder with a Vietnamese name with
-the network blocked, then starts the app with an empty data folder and asks it to do a few things.
+It installs the app for the current user (silently), starts it with an empty data folder and asks it to do a few things.
+A copy of the installed app in a folder with a Vietnamese name, as for a person whose user name is "Phương", has to read a
+test picture too: once with the network blocked, and once as the running app.
 
 It is meant for the cloud build's throw-away computer: on your own PC it would install over your copy of the app.
 (Your data would not be touched: the test uses its own data folder.)
@@ -103,6 +104,21 @@ def try_step(what: str, step) -> None:
         check(False, what, f"{type(e).__name__}: {e}")
 
 
+def scan(api: str, picture: bytes) -> bool:
+    """Add the picture to a new project and wait until it has been read."""
+    pid = send(api + "projects", {"name": "Đám cưới (thử)"})["id"]
+    upload(f"{api}projects/{pid}/documents", {"slot": "1"}, "Hợp đồng.png", picture)
+    doc = {}
+    for _ in range(300):
+        doc = json.loads(call(f"{api}projects/{pid}"))["documents"][0]
+        if doc["status"] in ("done", "failed"):
+            break
+        time.sleep(1)
+    text = json.loads(call(f"{api}documents/{doc['id']}/text"))["text"]
+    print(f"     scan: {doc['status']} {doc['error']} read {text!r}")
+    return doc["status"] == "done" and "2026" in text
+
+
 def use_the_app(url: str, picture: bytes) -> None:
     api = url + "api/"
     try_step("the backend answers", lambda: json.loads(call(api + "health"))["ok"])
@@ -116,21 +132,7 @@ def use_the_app(url: str, picture: bytes) -> None:
     try_step("a quotation exports as PDF and as Excel", quote_exports)
     try_step("the statistics export to Excel",
              lambda: call(api + "stats/export?kind=month&year=2026&index=1").startswith(b"PK"))
-
-    def scan():
-        pid = send(api + "projects", {"name": "Đám cưới (thử)"})["id"]
-        upload(f"{api}projects/{pid}/documents", {"slot": "1"}, "Hợp đồng.png", picture)
-        doc = {}
-        for _ in range(300):
-            doc = json.loads(call(f"{api}projects/{pid}"))["documents"][0]
-            if doc["status"] in ("done", "failed"):
-                break
-            time.sleep(1)
-        text = json.loads(call(f"{api}documents/{doc['id']}/text"))["text"]
-        print(f"     scan: {doc['status']} {doc['error']} read {text!r}")
-        return doc["status"] == "done" and "2026" in text
-
-    try_step("the installed app reads a picture (OCR)", scan)
+    try_step("the installed app reads a picture (OCR)", lambda: scan(api, picture))
 
     def backup():
         name = json.loads(call(api + "backup", b"", method="POST"))["file"]
@@ -140,6 +142,21 @@ def use_the_app(url: str, picture: bytes) -> None:
             return z.testzip() is None
 
     try_step("a backup can be made and downloaded", backup)
+
+
+def run_app(exe: Path, data: Path, what: str, use) -> None:
+    """Start the app with this data folder, use it, and stop it."""
+    app = subprocess.Popen([str(exe), f"--remote-debugging-port={DEBUG_PORT}", f"--user-data-dir={data}"],
+                           env={**os.environ, "FASTDOCS_NO_DIALOGS": "1"})
+    try:
+        url = app_url()
+        if check(url is not None, what):
+            use(url)
+            # as "End task" in Task Manager does: only the app itself, without giving it time to tidy up
+            subprocess.run(["taskkill", "/F", "/PID", str(app.pid)], capture_output=True)
+            check(is_gone(url), "nothing stays behind when the app is killed")
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(app.pid)], capture_output=True)
 
 
 def main() -> int:
@@ -160,9 +177,10 @@ def main() -> int:
     python = resources / "python" / "python.exe"
 
     # The app lives in the person's own user folder, so a Vietnamese user name is part of every path inside it.
-    moved = scratch / "Người dùng Phương" / "resources"
-    for part in ("python", "backend", "models"):
-        shutil.copytree(resources / part, moved / part)
+    # (Short names, because Windows still has programs that stop at paths of 260 letters.)
+    phuong = scratch / "Chị Phương"
+    shutil.copytree(exe.parent, phuong / "app")
+    moved = phuong / "app" / "resources"
     (moved / "build").mkdir()
     shutil.copy2(HERE / "prefetch_models.py", moved / "build" / "prefetch_models.py")
     run = subprocess.run(
@@ -187,22 +205,15 @@ def main() -> int:
     )
     check(run.returncode == 0, "iPhone photos (.heic) can be opened", run.stderr[-300:])
 
-    data = scratch / "Dữ liệu của Phương"
-    env = {**os.environ, "FASTDOCS_NO_DIALOGS": "1"}
-    app = subprocess.Popen([str(exe), f"--remote-debugging-port={DEBUG_PORT}", f"--user-data-dir={data}"], env=env)
-    try:
-        url = app_url()
-        if check(url is not None, "the app opens its window and starts its backend"):
-            use_the_app(url, picture.read_bytes())
-            # as "End task" in Task Manager does: only the app itself, without giving it time to tidy up
-            subprocess.run(["taskkill", "/F", "/PID", str(app.pid)], capture_output=True)
-            check(is_gone(url), "nothing stays behind when the app is killed")
-    finally:
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(app.pid)], capture_output=True)
+    run_app(exe, scratch / "Dữ liệu của Phương", "the app opens its window and starts its backend",
+            lambda url: use_the_app(url, picture.read_bytes()))
+    run_app(phuong / "app" / exe.name, phuong / "Dữ liệu", "the app opens for a person with a Vietnamese user name",
+            lambda url: try_step("the app reads a picture for a person with a Vietnamese user name (OCR)",
+                                 lambda: scan(url + "api/", picture.read_bytes())))
 
     if failed:
-        for log in sorted({*data.rglob("backend.log"), *Path(os.environ["APPDATA"]).glob("*/logs/backend.log")}):
-            print(f"\n---- the end of {log.name}:\n" + "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
+        for log in sorted({*scratch.rglob("backend.log"), *Path(os.environ["APPDATA"]).glob("*/logs/backend.log")}):
+            print(f"\n---- the end of {log}:\n" + "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
     print("\nALL CHECKS PASSED" if not failed else f"\nSOME CHECKS FAILED: {'; '.join(failed)}")
     return 1 if failed else 0
 

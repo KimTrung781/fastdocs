@@ -1,4 +1,5 @@
 """The VietOCR model lookup: the installed app finds its models inside itself and never downloads."""
+import os
 import sys
 import types
 from pathlib import Path
@@ -140,21 +141,50 @@ def test_download_creates_its_folder_and_an_interrupted_one_never_counts_as_fini
 
 # ---------- PaddleOCR and folder names on Windows ----------
 
-def test_a_vietnamese_user_name_is_left_out_of_the_model_path():
-    import ntpath
+on_windows = pytest.mark.skipif(os.name != "nt", reason="only Windows has this problem")
 
-    resources = "C:\\Users\\Phương Ảnh\\AppData\\Local\\Programs\\WiWiPhotography\\resources"
-    safe = ocr_engine.paddle_safe_path(
-        resources + "\\models\\paddlex", cwd=resources + "\\backend", paths=ntpath, windows=True
-    )
-    assert safe == "..\\models\\paddlex" and safe.isascii()
+
+@pytest.fixture
+def app_of_phuong(tmp_path):
+    """The folders of an app installed for someone with a Vietnamese user name."""
+    resources = tmp_path / "a rather long folder name" / "Người dùng Phương" / "resources"
+    for part in ("backend", "models/paddlex"):
+        (resources / part).mkdir(parents=True)
+    return resources
+
+
+def short(folder: Path) -> str:
+    name = ocr_engine._short_name(str(folder))
+    if not name.isascii():
+        pytest.skip("this drive keeps no short names")
+    return name
+
+
+@on_windows
+def test_a_vietnamese_user_name_is_left_out_of_the_model_path(app_of_phuong, monkeypatch):
+    monkeypatch.chdir(app_of_phuong / "backend")
+    assert ocr_engine.paddle_safe_path(str(app_of_phuong / "models" / "paddlex")) == "..\\models\\paddlex"
+    assert ocr_engine.paddle_safe_path(str(app_of_phuong / "models" / "new")) == "..\\models\\new"  # nothing downloaded yet
+
+
+@on_windows
+def test_the_same_when_the_current_folder_is_written_another_way(app_of_phuong, monkeypatch):
+    """As on GitHub's computers: C:\\Users\\RUNNER~1 for one folder, C:\\Users\\runneradmin for the other."""
+    monkeypatch.chdir(short(app_of_phuong / "backend"))
+    assert ocr_engine.paddle_safe_path(str(app_of_phuong / "models" / "paddlex")) == "..\\models\\paddlex"
+
+
+@on_windows
+def test_from_somewhere_else_windows_short_name_is_used(app_of_phuong, monkeypatch):
+    models = app_of_phuong / "models" / "paddlex"
+    expected = short(models)
+    monkeypatch.chdir(os.environ["SYSTEMROOT"])
+    assert ocr_engine.paddle_safe_path(str(models)) == expected
+    monkeypatch.setattr(ocr_engine, "_short_name", lambda path: path)  # a drive without short names
+    assert ocr_engine.paddle_safe_path(str(models)) == str(models)  # then there is nothing better
 
 
 def test_model_paths_that_already_work_are_not_touched():
-    import ntpath
-
-    plain = "C:\\Users\\An\\AppData\\models"
-    accented = "D:\\Ảnh\\models"
-    assert ocr_engine.paddle_safe_path(plain, cwd="C:\\x", paths=ntpath, windows=True) == plain
-    assert ocr_engine.paddle_safe_path(accented, cwd="C:\\x", paths=ntpath, windows=True) == accented  # another drive
-    assert ocr_engine.paddle_safe_path("/Users/Phương/models", windows=False) == "/Users/Phương/models"
+    assert ocr_engine.paddle_safe_path("C:\\Users\\An\\models") == "C:\\Users\\An\\models"
+    if os.name != "nt":
+        assert ocr_engine.paddle_safe_path("/Users/Phương/models") == "/Users/Phương/models"

@@ -6,7 +6,7 @@
 - No internet connection and no administrator password are needed to use WiWiPhotography (the password is only asked once, in step 4).
 
 ## How to install (5 steps)
-1. Copy the file WiWiPhotography-0.3.0-arm64.dmg to the Mac (USB stick, shared folder or download link).
+1. Copy the file WiWiPhotography-0.3.1-arm64.dmg to the Mac (USB stick, shared folder or download link).
 2. Double-click the file. A window opens with the WiWiPhotography icon and an Applications folder.
 3. Drag the WiWiPhotography icon onto the Applications folder. Then close the window.
 4. Open the Applications folder and double-click WiWiPhotography. macOS will say it cannot verify the app. This is normal. Click "Done" (not "Move to Trash"), then open Apple menu > System Settings > Privacy & Security, scroll down to the line saying WiWiPhotography was blocked, click "Open Anyway" and enter your Mac password. (On macOS 14 you can instead hold Control, click WiWiPhotography, choose Open, then Open.) You only do this once.
@@ -37,7 +37,7 @@
 - Không cần Internet để dùng WiWiPhotography, và chỉ cần nhập mật khẩu máy một lần ở bước 4.
 
 ## Cách cài đặt (5 bước)
-1. Chép tệp WiWiPhotography-0.3.0-arm64.dmg vào máy Mac (bằng USB, thư mục chia sẻ hoặc đường dẫn tải về).
+1. Chép tệp WiWiPhotography-0.3.1-arm64.dmg vào máy Mac (bằng USB, thư mục chia sẻ hoặc đường dẫn tải về).
 2. Nhấp đúp vào tệp đó. Một cửa sổ mở ra với biểu tượng WiWiPhotography và thư mục Applications.
 3. Kéo biểu tượng WiWiPhotography thả vào thư mục Applications. Sau đó đóng cửa sổ.
 4. Mở thư mục Applications và nhấp đúp WiWiPhotography. macOS sẽ báo không thể xác minh ứng dụng. Điều này là bình thường. Bấm "Done" (Xong), không bấm "Move to Trash". Sau đó mở menu Apple > System Settings (Cài đặt hệ thống) > Privacy & Security (Quyền riêng tư & Bảo mật), cuộn xuống dòng báo WiWiPhotography bị chặn, bấm "Open Anyway" (Vẫn mở) và nhập mật khẩu máy. (Trên macOS 14 có thể giữ phím Control, bấm vào WiWiPhotography, chọn Open, rồi Open.) Chỉ cần làm một lần.

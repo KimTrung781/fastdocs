@@ -6,7 +6,7 @@
 - No internet connection and no administrator password are needed.
 
 ## How to install (5 steps)
-1. Copy the file WiWiPhotography-Setup-0.3.0.exe to the computer (USB stick, shared folder or download link).
+1. Copy the file WiWiPhotography-Setup-0.3.1.exe to the computer (USB stick, shared folder or download link).
 2. Double-click the file.
 3. If Windows shows a blue window saying "Windows protected your PC": click "More info", then "Run anyway". This is normal for programs from a small publisher.
 4. Wait a few minutes while it installs. Do not close the window.
@@ -36,7 +36,7 @@
 - Không cần Internet và không cần mật khẩu quản trị.
 
 ## Cách cài đặt (5 bước)
-1. Chép tệp WiWiPhotography-Setup-0.3.0.exe vào máy tính (bằng USB, thư mục chia sẻ hoặc đường dẫn tải về).
+1. Chép tệp WiWiPhotography-Setup-0.3.1.exe vào máy tính (bằng USB, thư mục chia sẻ hoặc đường dẫn tải về).
 2. Nhấp đúp (double-click) vào tệp đó.
 3. Nếu Windows hiện cửa sổ màu xanh "Windows protected your PC" (Windows đã bảo vệ PC của bạn): bấm "More info" (Thông tin thêm), rồi bấm "Run anyway" (Vẫn chạy). Điều này là bình thường với phần mềm của đơn vị nhỏ.
 4. Chờ vài phút để cài đặt. Đừng tắt cửa sổ.

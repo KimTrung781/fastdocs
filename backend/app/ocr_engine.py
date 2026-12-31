@@ -72,20 +72,39 @@ def _download(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
-def paddle_safe_path(path: str, cwd: str | None = None, paths=os.path, windows: bool = os.name == "nt") -> str:
-    """PaddlePaddle on Windows cannot open a model if the path has letters outside plain English.
+def paddle_safe_path(path: str) -> str:
+    """The same folder, written with plain English letters only: PaddlePaddle on Windows can't open a model otherwise.
 
-    The installed app lives in the person's own user folder, so for someone called "Phương" every scan
-    would fail. A path relative to the current folder leaves that part out. (On macOS and Linux, and for
-    paths that are already plain, nothing changes.)
+    The installed app lives in the person's own user folder, so for someone called "Phương" every scan would fail.
+    (On macOS and Linux, and for paths that are already plain, nothing changes.)
     """
-    if not windows or path.isascii():
+    if os.name != "nt" or path.isascii():
         return path
-    try:
-        relative = paths.relpath(path, cwd or os.getcwd())
-    except ValueError:  # on another drive: there is no relative path
-        return path
-    return relative if relative.isascii() else path
+    for way in (_from_here, _short_name):
+        try:
+            os.makedirs(path, exist_ok=True)  # before the first download there is nothing to compare with
+            other = way(path)
+            if other.isascii() and os.path.samefile(other, path):
+                return other
+        except (OSError, ValueError):  # ValueError: it is on another drive, so there is no way from here
+            pass
+    return path
+
+
+def _from_here(path: str) -> str:
+    """The way from the current folder. That is inside the app too, so the person's name is not part of it."""
+    # one folder can have two spellings (C:\Users\RUNNER~1 is C:\Users\runneradmin), so compare what they really are
+    return os.path.relpath(os.path.realpath(path), os.path.realpath(os.getcwd()))
+
+
+def _short_name(path: str) -> str:
+    """The old-style name that Windows keeps for most folders, such as C:\\Users\\PHNG~1."""
+    import ctypes
+
+    name = ctypes.create_unicode_buffer(1024)
+    if not ctypes.windll.kernel32.GetShortPathNameW(path, name, len(name)):
+        raise ctypes.WinError()
+    return name.value
 
 
 def split_wide(img, max_aspect: float = MAX_LINE_ASPECT):
